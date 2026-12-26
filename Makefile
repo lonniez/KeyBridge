@@ -1,4 +1,4 @@
-.PHONY: build test app install clean
+.PHONY: build test app dmg install clean
 
 APP_BUNDLE := dist/iPhoneKeyBridge.app
 
@@ -10,6 +10,9 @@ test:
 
 app:
 	./scripts/build_app.sh
+
+dmg:
+	./scripts/build_dmg.sh
 
 install: app
 	rm -rf /Applications/KeyBridge.app

@@ -7,11 +7,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/lonniez/KeyBridge/actions/workflows/ci.yml"><img src="https://github.com/lonniez/KeyBridge/actions/workflows/ci.yml/badge.svg" alt="macOS CI" /></a>
-  <img src="https://img.shields.io/badge/macOS-14.0%2B-181715?style=flat-square&logo=apple&logoColor=white" alt="macOS 14+" />
-  <img src="https://img.shields.io/badge/Swift-5.10%2B%20纯原生-C86442?style=flat-square&logo=swift&logoColor=white" alt="纯原生 Swift" />
-  <img src="https://img.shields.io/badge/第三方依赖-零依赖-2F7D65?style=flat-square" alt="零依赖" />
-  <img src="https://img.shields.io/badge/iOS%20客户端-免安装网页-4A5568?style=flat-square" alt="免装 App" />
+  <a href="https://github.com/lonniez/KeyBridge/releases/latest"><img src="https://img.shields.io/badge/立即下载-macOS%20通用安装包%20(2%20MB)-C86442?style=flat-square&logo=apple&logoColor=white" alt="下载 macOS DMG" /></a>
+  <img src="https://img.shields.io/badge/macOS-14.0%2B%20M系列%2FIntel通用-181715?style=flat-square&logo=apple&logoColor=white" alt="macOS 14+ Universal" />
+  <img src="https://img.shields.io/badge/Swift-5.10%2B%20纯原生-2F7D65?style=flat-square&logo=swift&logoColor=white" alt="纯原生 Swift" />
+  <img src="https://img.shields.io/badge/第三方依赖-零依赖-4A5568?style=flat-square" alt="零依赖" />
   <img src="https://img.shields.io/badge/License-MIT-6B675E?style=flat-square" alt="MIT License" />
 </p>
 
@@ -25,7 +24,11 @@
 - **iPhone 镜像（iPhone Mirroring）**：是 Mac 键盘打字到 iPhone，方向正好相反。
 - **蓝牙 HID 限制**：iOS `CoreBluetooth` 禁止普通 App 模拟标准蓝牙键盘（`0x1812`）。
 
-KeyBridge 用一个极轻量的纯原生 Mac 应用（内置单端口 HTTP + WebSocket 服务）优雅补齐了这块短板。
+KeyBridge 用一个极轻量的纯原生 Mac 应用（通用安装包仅约 2 MB，内置单端口 HTTP + WebSocket 服务）优雅补齐了这块短板。
+
+<p align="center">
+  <img src="docs/assets/demo.gif" alt="KeyBridge 实时打字、语音改词 Diff 与 ⌥⌘K 一键静音演示" width="100%" />
+</p>
 
 <p align="center">
   <img src="docs/assets/showcase-zh.png" alt="KeyBridge Mac 控制台与 iPhone 极简画布实机展示" width="100%" />
@@ -83,9 +86,20 @@ KeyBridge 用一个极轻量的纯原生 Mac 应用（内置单端口 HTTP + Web
 
 ---
 
-## 快速开始（15 秒本地编译，无需完整 Xcode）
+## 直接下载与快速开始
 
-仅需 **macOS 14.0+** 和系统自带的 **Xcode Command Line Tools**（`xcode-select --install`），无需下载十几个 GB 的完整 Xcode：
+### 方式一：直接下载安装包（推荐，仅 2 MB，M 系列 & Intel 通用）
+
+1. 前往 **[Releases 页面下载 `KeyBridge-1.0.0-macOS-universal.dmg`](https://github.com/lonniez/KeyBridge/releases/latest)**（支持 macOS 14.0+）。
+2. 双击打开 `.dmg`，将 **`KeyBridge.app`** 拖进 **Applications（应用程序）** 文件夹。
+3. **首次打开说明（未购买 Apple 公证）**：由于开源版本暂未使用付费 Apple Developer 证书公证，首次打开如提示「无法验证开发者 / 已损坏」，在终端执行一次以下命令解除下载隔离后即可正常双击使用：
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/KeyBridge.app
+   ```
+
+### 方式二：15 秒源码自编译（无需完整 Xcode）
+
+仅需 **macOS 14.0+** 和系统自带的 **Xcode Command Line Tools**（`xcode-select --install`）：
 
 ```bash
 git clone https://github.com/lonniez/KeyBridge.git
@@ -97,13 +111,8 @@ make test
 # 编译打包为独立原生应用 -> dist/iPhoneKeyBridge.app
 make app
 
-# 启动运行
-open dist/iPhoneKeyBridge.app
-```
-
-一键安装到 `/Applications` 应用程序文件夹：
-```bash
-make install
+# 或构建 Apple Silicon + Intel 通用 DMG -> dist/release/
+make dmg
 ```
 
 ### 首次使用（一次性授权）

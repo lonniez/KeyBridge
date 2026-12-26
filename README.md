@@ -7,11 +7,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/lonniez/KeyBridge/actions/workflows/ci.yml"><img src="https://github.com/lonniez/KeyBridge/actions/workflows/ci.yml/badge.svg" alt="macOS CI" /></a>
-  <img src="https://img.shields.io/badge/macOS-14.0%2B-181715?style=flat-square&logo=apple&logoColor=white" alt="macOS 14+" />
-  <img src="https://img.shields.io/badge/Swift-5.10%2B%20Native-C86442?style=flat-square&logo=swift&logoColor=white" alt="Pure Swift" />
-  <img src="https://img.shields.io/badge/Dependencies-Zero-2F7D65?style=flat-square" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/iOS%20App-Not%20Required-4A5568?style=flat-square" alt="No iOS App Required" />
+  <a href="https://github.com/lonniez/KeyBridge/releases/latest"><img src="https://img.shields.io/badge/Download-macOS%20DMG%20(2%20MB)-C86442?style=flat-square&logo=apple&logoColor=white" alt="Download macOS DMG" /></a>
+  <img src="https://img.shields.io/badge/macOS-14.0%2B%20Universal-181715?style=flat-square&logo=apple&logoColor=white" alt="macOS 14+ Universal" />
+  <img src="https://img.shields.io/badge/Swift-5.10%2B%20Native-2F7D65?style=flat-square&logo=swift&logoColor=white" alt="Pure Swift" />
+  <img src="https://img.shields.io/badge/Dependencies-Zero-4A5568?style=flat-square" alt="Zero Dependencies" />
   <img src="https://img.shields.io/badge/License-MIT-6B675E?style=flat-square" alt="MIT License" />
 </p>
 
@@ -25,7 +24,11 @@ Apple's Continuity ecosystem gets surprisingly close, yet leaves one gap wide op
 - **iPhone Mirroring** types *from* Mac *to* iPhone — the opposite direction.
 - **Bluetooth HID** is restricted on iOS (`CoreBluetooth` blocks standard HID `0x1812` peripheral advertising).
 
-KeyBridge fills that gap cleanly using a single native macOS Swift app that serves a lightweight Safari/PWA canvas on your LAN.
+KeyBridge fills that gap cleanly using a single native macOS Swift app (~2 MB universal binary) that serves a lightweight Safari/PWA canvas on your LAN.
+
+<p align="center">
+  <img src="docs/assets/demo.gif" alt="KeyBridge live typing, dictation diff, and ⌥⌘K mute demo" width="100%" />
+</p>
 
 <p align="center">
   <img src="docs/assets/showcase.png" alt="KeyBridge macOS console and iPhone Safari PWA interface" width="100%" />
@@ -85,9 +88,20 @@ Building a browser-based remote keyboard for iOS Safari hits two notorious WebKi
 
 ---
 
-## Quick Start (Build from Source in ~15s)
+## Download & Quick Start
 
-Only **macOS 14.0+** and **Xcode Command Line Tools** are required — full Xcode is **not** needed.
+### Option 1: Direct Download (Recommended, ~2 MB Universal DMG)
+
+1. Download **[KeyBridge-1.0.0-macOS-universal.dmg](https://github.com/lonniez/KeyBridge/releases/latest)** (supports both Apple Silicon & Intel Macs, macOS 14.0+).
+2. Open the `.dmg` and drag **KeyBridge.app** into **Applications**.
+3. **First launch note (Not yet Apple-notarized)**: Because this open-source build uses ad-hoc signing without a paid Apple Developer ID, run once in Terminal to clear the download quarantine flag, then open normally:
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/KeyBridge.app
+   ```
+
+### Option 2: Build from Source in ~15s (No Full Xcode Required)
+
+Only **macOS 14.0+** and **Xcode Command Line Tools** are required:
 
 ```bash
 git clone https://github.com/lonniez/KeyBridge.git
@@ -99,13 +113,8 @@ make test
 # Build signed native app bundle -> dist/iPhoneKeyBridge.app
 make app
 
-# Launch
-open dist/iPhoneKeyBridge.app
-```
-
-Want it permanently in `/Applications`?
-```bash
-make install
+# Or build a universal drag-and-drop DMG -> dist/release/
+make dmg
 ```
 
 ### First-Time Setup
