@@ -20,57 +20,9 @@ jobs:
         run: swift run KeyBridgeSelfTest
 
       - name: Verify mobile client JS via WebKit JavaScriptCore
-        run: |
-          python3 - << 'PY'
-          import re, subprocess, tempfile, os
-          with open("Sources/KeyBridgeCore/WebClientHTML.swift", "r", encoding="utf-8") as f:
-              src = f.read()
-          js_code = re.search(r"<script>(.*?)</script>", src, re.S).group(1)
-          jsc = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc"
-          harness = r"""
-          const noop = () => {};
-          const makeEl = () => ({
-            style: {}, children: Array.from({ length: 6 }, () => ({ textContent: "", classList: { toggle: noop } })),
-            classList: { add: noop, remove: noop, toggle: noop }, addEventListener: noop,
-            setAttribute: noop, getAttribute: () => null, focus: noop, setSelectionRange: noop,
-            value: "", textContent: "", selectionStart: 0, selectionEnd: 0
-          });
-          const els = new Map();
-          globalThis.window = {
-            location: { search: "?token=ABC123", pathname: "/", protocol: "http:", host: "127.0.0.1:18429" },
-            history: { replaceState: noop }, innerHeight: 844, addEventListener: noop,
-            navigator: { userAgent: "iPhone", language: "en-US", standalone: false }
-          };
-          globalThis.navigator = globalThis.window.navigator;
-          globalThis.document = {
-            title: "test", activeElement: null, visibilityState: "visible",
-            body: { classList: { toggle: noop } },
-            getElementById: (id) => { if (!els.has(id)) els.set(id, makeEl()); return els.get(id); },
-            querySelectorAll: () => [], addEventListener: noop
-          };
-          globalThis.localStorage = { _m: {}, getItem(k) { return k in this._m ? this._m[k] : null; }, setItem(k, v) { this._m[k] = String(v); } };
-          globalThis.URLSearchParams = class { constructor(s) { this._s = s; } get(k) { const m = this._s.match(new RegExp('[?&]' + k + '=([^&]+)')); return m ? decodeURIComponent(m[1]) : null; } };
-          globalThis.performance = { now: () => 100 };
-          globalThis.setTimeout = () => 1; globalThis.clearTimeout = noop;
-          globalThis.setInterval = () => 1; globalThis.clearInterval = noop;
-          globalThis.WebSocket = class { static OPEN = 1; constructor() { this.readyState = 0; } close() {} send() {} };
-          """ + "\n" + js_code + r"""
-          const diff = window.__keyBridgeComputeDiff;
-          function eq(a, b) { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(JSON.stringify(a)); }
-          eq(diff("今天", "今天天气"), { backspaces: 0, text: "天气" });
-          eq(diff("在干嘛", "在干吗？"), { backspaces: 1, text: "吗？" });
-          eq(diff("hi👨‍👩‍👧‍👦", "hi"), { backspaces: 1, text: "" });
-          print("JSC OK");
-          """
-          with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as tf:
-              tf.write(harness); p = tf.name
-          try:
-              r = subprocess.run([jsc, p], capture_output=True, text=True)
-              print(r.stdout, r.stderr)
-              assert r.returncode == 0
-          finally:
-              os.unlink(p)
-          PY
+        run: python3 scripts/test_web_client.py
 
-      - name: Build release app bundle
-        run: ./scripts/build_app.sh
+      - name: Build release app bundle & universal DMG
+        run: |
+          ./scripts/build_app.sh
+          ./scripts/build_dmg.sh

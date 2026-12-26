@@ -51,7 +51,7 @@
         <text x="121" y="23.5" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="16" font-weight="650" fill="#181715">吗</text>
 
         <rect x="150" y="0" width="42" height="36" rx="8" fill="#FAF9F5" stroke="#181715" stroke-width="1.3"/>
-        <text x="171" y="23.5" text-anchor="middle" font-family="-apple-system, 'SF Pro Display', sans-serif" font-size="16" font-weight="650" fill="#181715">?</text>
+        <text x="171" y="23.5" text-anchor="middle" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="16" font-weight="650" fill="#181715">？</text>
 
         <text x="210" y="22" font-family="-apple-system, 'PingFang SC', sans-serif" font-size="11.5" fill="#5C584F">Intl.Segmenter 保完整字素</text>
       </g>

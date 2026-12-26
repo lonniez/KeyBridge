@@ -12,8 +12,20 @@ public struct ParsedHTTPRequest: Sendable {
     public var isWebSocketUpgrade: Bool {
         let upgrade = headers["upgrade"]?.lowercased() ?? ""
         let connection = headers["connection"]?.lowercased() ?? ""
-        return upgrade == "websocket" && connection.contains("upgrade") && headers["sec-websocket-key"] != nil
+        let version = headers["sec-websocket-version"] ?? ""
+        return method.uppercased() == "GET"
+            && upgrade == "websocket"
+            && connection.contains("upgrade")
+            && version == "13"
+            && headers["sec-websocket-key"] != nil
     }
+}
+
+/// HTTP 头部解析结果：严格区分数据未收齐与格式畸形
+public enum HTTPParseResult: Sendable {
+    case incomplete
+    case parsed(ParsedHTTPRequest, Int)
+    case malformed
 }
 
 /// 解析后的 WebSocket 消息
@@ -34,7 +46,7 @@ public enum WebSocketCodecError: Error, Equatable {
 /// RFC 6455 HTTP 握手与帧编解码工具
 public enum WebSocketCodec {
     private static let websocketGUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
-    public static let maxPayloadBytes = 512 * 1024
+    public static let maxPayloadBytes = 64 * 1024
 
     /// 常量时间字符串比对，用于校验配对码 Token
     public static func constantTimeEquals(_ lhs: String, _ rhs: String) -> Bool {
@@ -48,26 +60,29 @@ public enum WebSocketCodec {
         return diff == 0
     }
 
-    /// 尝试从字节流中解析完整 HTTP 请求头（返回请求与头部结束偏移）
-    public static func parseHTTPRequest(from data: Data) -> (ParsedHTTPRequest, Int)? {
+    /// 解析 HTTP 请求头，区分未收齐 (.incomplete) 与畸形报文 (.malformed)
+    public static func parseHTTPRequestResult(from data: Data) -> HTTPParseResult {
         let separator = Data([0x0D, 0x0A, 0x0D, 0x0A]) // \r\n\r\n
         guard let range = data.range(of: separator) else {
-            return nil
+            return .incomplete
         }
         let headerData = data.subdata(in: data.startIndex..<range.lowerBound)
         guard let headerString = String(data: headerData, encoding: .utf8) else {
-            return nil
+            return .malformed
         }
         let lines = headerString.components(separatedBy: "\r\n")
-        guard let requestLine = lines.first else {
-            return nil
+        guard let requestLine = lines.first, !requestLine.isEmpty else {
+            return .malformed
         }
         let parts = requestLine.split(separator: " ", maxSplits: 2)
         guard parts.count >= 2 else {
-            return nil
+            return .malformed
         }
         let method = String(parts[0])
         let rawTarget = String(parts[1])
+        guard rawTarget.hasPrefix("/") else {
+            return .malformed
+        }
 
         // 拆解 path 与 query
         var path = rawTarget
@@ -101,7 +116,15 @@ public enum WebSocketCodec {
             queryItems: queryItems,
             headers: headers
         )
-        return (request, range.upperBound - data.startIndex)
+        return .parsed(request, range.upperBound - data.startIndex)
+    }
+
+    /// 兼容旧签名的便捷包装
+    public static func parseHTTPRequest(from data: Data) -> (ParsedHTTPRequest, Int)? {
+        if case .parsed(let req, let offset) = parseHTTPRequestResult(from: data) {
+            return (req, offset)
+        }
+        return nil
     }
 
     /// 计算 RFC 6455 Sec-WebSocket-Accept
@@ -122,7 +145,7 @@ public enum WebSocketCodec {
         return Data(response.utf8)
     }
 
-    /// 构建标准 HTTP 响应
+    /// 构建带现代安全响应头的标准 HTTP 响应
     public static func makeHTTPResponse(
         status: String = "200 OK",
         contentType: String = "text/plain; charset=utf-8",
@@ -134,6 +157,9 @@ public enum WebSocketCodec {
             "Content-Type: \(contentType)\r\n" +
             "Content-Length: \(body.count)\r\n" +
             "Cache-Control: no-store\r\n" +
+            "X-Content-Type-Options: nosniff\r\n" +
+            "X-Frame-Options: DENY\r\n" +
+            "Referrer-Policy: no-referrer\r\n" +
             "Connection: close\r\n"
         for (k, v) in extraHeaders {
             header += "\(k): \(v)\r\n"
@@ -216,15 +242,15 @@ public final class WebSocketFrameDecoder {
             let len7 = Int(b1 & 0x7F)
 
             if rsv != 0 {
-                throw WebSocketCodecError.protocolViolation("不支持的 RSV 位")
+                throw WebSocketCodecError.protocolViolation("Unsupported RSV bits")
             }
             if requireMask && !masked {
-                throw WebSocketCodecError.protocolViolation("客户端帧必须携带掩码")
+                throw WebSocketCodecError.protocolViolation("Client frames must be masked")
             }
 
             let isControl = (opcode & 0x08) != 0
             if isControl && !fin {
-                throw WebSocketCodecError.protocolViolation("控制帧不允许分片")
+                throw WebSocketCodecError.protocolViolation("Control frames cannot be fragmented")
             }
 
             var cursor = 2
@@ -251,7 +277,7 @@ public final class WebSocketFrameDecoder {
             }
 
             if isControl && payloadLength > 125 {
-                throw WebSocketCodecError.protocolViolation("控制帧载荷超过 125 字节")
+                throw WebSocketCodecError.protocolViolation("Control frame payload exceeds 125 bytes")
             }
             if payloadLength > WebSocketCodec.maxPayloadBytes {
                 throw WebSocketCodecError.payloadTooLarge
@@ -263,15 +289,15 @@ public final class WebSocketFrameDecoder {
                 break // 半包，等待后续字节
             }
 
-            var payload: Data
+            let payload: Data
             if masked {
                 let maskStart = buffer.startIndex + cursor
-                let mask0 = buffer[maskStart]
-                let mask1 = buffer[maskStart + 1]
-                let mask2 = buffer[maskStart + 2]
-                let mask3 = buffer[maskStart + 3]
-                let maskBytes = [mask0, mask1, mask2, mask3]
-
+                let maskBytes = [
+                    buffer[maskStart],
+                    buffer[maskStart + 1],
+                    buffer[maskStart + 2],
+                    buffer[maskStart + 3]
+                ]
                 let payloadStart = maskStart + 4
                 var unmasked = [UInt8](repeating: 0, count: payloadLength)
                 for i in 0..<payloadLength {
@@ -283,10 +309,8 @@ public final class WebSocketFrameDecoder {
                 payload = buffer.subdata(in: payloadStart..<(payloadStart + payloadLength))
             }
 
-            // 消费本帧字节
             buffer.removeFirst(totalFrameSize)
 
-            // 处理控制帧（可穿插在分片数据帧之间）
             if isControl {
                 switch opcode {
                 case 0x08: // Close
@@ -299,21 +323,20 @@ public final class WebSocketFrameDecoder {
                         }
                     }
                     events.append(.close(code: code, reason: reason))
-                case 0x09: // Ping
+                case 0x09:
                     events.append(.ping(payload))
-                case 0x0A: // Pong
+                case 0x0A:
                     events.append(.pong(payload))
                 default:
-                    throw WebSocketCodecError.protocolViolation("未知控制帧 opcode \(opcode)")
+                    throw WebSocketCodecError.protocolViolation("Unknown control opcode \(opcode)")
                 }
                 continue
             }
 
-            // 处理数据帧（文本 / 二进制 / 续帧）
             switch opcode {
             case 0x01, 0x02:
                 if fragmentedOpcode != nil {
-                    throw WebSocketCodecError.protocolViolation("上一个分片消息尚未结束")
+                    throw WebSocketCodecError.protocolViolation("Previous fragmented message unfinished")
                 }
                 if fin {
                     try events.append(Self.buildDataEvent(opcode: opcode, data: payload))
@@ -321,9 +344,9 @@ public final class WebSocketFrameDecoder {
                     fragmentedOpcode = opcode
                     fragmentedData = payload
                 }
-            case 0x00: // Continuation
+            case 0x00:
                 guard let activeOpcode = fragmentedOpcode else {
-                    throw WebSocketCodecError.protocolViolation("收到孤立的续帧")
+                    throw WebSocketCodecError.protocolViolation("Unexpected continuation frame")
                 }
                 if fragmentedData.count + payload.count > WebSocketCodec.maxPayloadBytes {
                     throw WebSocketCodecError.payloadTooLarge
@@ -336,7 +359,7 @@ public final class WebSocketFrameDecoder {
                     try events.append(Self.buildDataEvent(opcode: activeOpcode, data: complete))
                 }
             default:
-                throw WebSocketCodecError.protocolViolation("未知数据帧 opcode \(opcode)")
+                throw WebSocketCodecError.protocolViolation("Unknown data opcode \(opcode)")
             }
         }
 

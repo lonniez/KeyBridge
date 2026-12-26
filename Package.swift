@@ -19,6 +19,7 @@ let package = Package(
                 .linkedFramework("CryptoKit"),
                 .linkedFramework("ApplicationServices"),
                 .linkedFramework("AppKit"),
+                .linkedFramework("Carbon"),
                 .linkedFramework("SystemConfiguration")
             ]
         ),
@@ -29,7 +30,8 @@ let package = Package(
                 .linkedFramework("SwiftUI"),
                 .linkedFramework("AppKit"),
                 .linkedFramework("CoreImage"),
-                .linkedFramework("Carbon")
+                .linkedFramework("Carbon"),
+                .linkedFramework("Security")
             ]
         ),
         .executableTarget(

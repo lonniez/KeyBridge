@@ -95,6 +95,10 @@ public enum WebClientHTML {
       background: var(--bg);
     }
 
+    body.keyboard-open #app {
+      padding-bottom: 0;
+    }
+
     body.modal-open .dock-area {
       visibility: hidden;
     }
@@ -458,6 +462,7 @@ public enum WebClientHTML {
       justify-content: center;
       user-select: none;
       -webkit-user-select: none;
+      -webkit-touch-callout: none;
       touch-action: manipulation;
       transition: background 0.12s ease, transform 0.1s ease, color 0.12s ease;
     }
@@ -526,6 +531,7 @@ public enum WebClientHTML {
       justify-content: center;
       user-select: none;
       -webkit-user-select: none;
+      -webkit-touch-callout: none;
       touch-action: manipulation;
       transition: transform 0.08s ease, background 0.1s ease;
     }
@@ -549,7 +555,10 @@ public enum WebClientHTML {
        ============================================================ */
     .backdrop {
       position: fixed;
-      inset: 0;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 100dvh;
       background: rgba(0, 0, 0, 0.50);
       backdrop-filter: blur(10px);
       -webkit-backdrop-filter: blur(10px);
@@ -567,12 +576,18 @@ public enum WebClientHTML {
       z-index: 101;
       width: 100%;
       max-width: 440px;
+      max-height: 92%;
+      overflow-y: auto;
       background: var(--sheet);
       border-top-left-radius: 26px;
       border-top-right-radius: 26px;
       border-top: 0.5px solid var(--hairline);
       box-shadow: 0 -14px 40px rgba(0, 0, 0, 0.30);
       padding: 10px 20px calc(24px + env(safe-area-inset-bottom, 0px));
+    }
+
+    body.keyboard-open .sheet {
+      padding-bottom: 16px;
     }
 
     .sheet-grabber {
@@ -736,16 +751,16 @@ public enum WebClientHTML {
     <div class="dock-area">
       <!-- 按需展开的微调控制条（8 枚键刚好满屏齐平，零裁切） -->
       <div id="extraBar" class="extra-bar">
-        <button class="mini-key" data-key="left" data-repeat="1" type="button" aria-label="左">
+        <button id="keyLeft" class="mini-key" data-key="left" data-repeat="1" type="button" aria-label="左">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
         </button>
-        <button class="mini-key" data-key="right" data-repeat="1" type="button" aria-label="右">
+        <button id="keyRight" class="mini-key" data-key="right" data-repeat="1" type="button" aria-label="右">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
         </button>
-        <button class="mini-key" data-key="up" data-repeat="1" type="button" aria-label="上">
+        <button id="keyUp" class="mini-key" data-key="up" data-repeat="1" type="button" aria-label="上">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg>
         </button>
-        <button class="mini-key" data-key="down" data-repeat="1" type="button" aria-label="下">
+        <button id="keyDown" class="mini-key" data-key="down" data-repeat="1" type="button" aria-label="下">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
         </button>
         <button class="mini-key" data-key="cmd_z" id="keyUndo" type="button">撤销</button>
@@ -757,7 +772,7 @@ public enum WebClientHTML {
       <!-- 实时模式主悬浮条（只放 4 个最高频核心操作） -->
       <div id="liveDock" class="floating-dock">
         <div class="dock-group">
-          <button class="act-btn danger" data-key="backspace" data-repeat="1" type="button" aria-label="退格">
+          <button id="keyBackspace" class="act-btn danger" data-key="backspace" data-repeat="1" type="button" aria-label="退格">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/><line x1="18" y1="9" x2="12" y2="15"/><line x1="12" y1="9" x2="18" y2="15"/></svg>
           </button>
           <button class="act-btn" data-key="shift_enter" id="keyShiftEnter" type="button">换行</button>
@@ -824,7 +839,7 @@ public enum WebClientHTML {
           <div class="pin-slot"></div>
           <div class="pin-slot"></div>
         </div>
-        <input id="tokenInput" class="pin-real-input" maxlength="6" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" />
+        <input id="tokenInput" class="pin-real-input" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" />
       </div>
       <div id="tokenError" class="modal-err"></div>
       <button id="btnSaveToken" class="btn-pill-primary" style="width:100%;padding:13px;" type="button">连接 Mac</button>
@@ -836,15 +851,35 @@ public enum WebClientHTML {
       'use strict';
 
       // ============================================================
-      // 0. 轻量双语自动适配（跟随浏览器语言，支持 ?lang=en/zh 覆写）
+      // 0. 轻量双语自动适配 & 安全存储（兼容无痕/禁用 Cookie 模式）
       // ============================================================
       const urlParamsInit = new URLSearchParams(window.location.search);
       const langParam = (urlParamsInit.get('lang') || '').toLowerCase();
       const isZh = langParam ? langParam.startsWith('zh') : ((navigator.language || 'zh').toLowerCase().startsWith('zh'));
       const T = (zh, en) => (isZh ? zh : en);
 
+      if (document.documentElement) {
+        document.documentElement.lang = isZh ? 'zh-CN' : 'en';
+      }
+
+      const memoryStorage = Object.create(null);
+      function safeGetStorage(key) {
+        try {
+          return window.localStorage.getItem(key);
+        } catch (_) {
+          return key in memoryStorage ? memoryStorage[key] : null;
+        }
+      }
+      function safeSetStorage(key, value) {
+        const strVal = String(value);
+        memoryStorage[key] = strVal;
+        try {
+          window.localStorage.setItem(key, strVal);
+        } catch (_) {}
+      }
+
       // ============================================================
-      // 1. 纯函数工具：Unicode 字素切分与最长公共前缀 Diff
+      // 1. 纯函数工具：Unicode 字素切分、配对码清洗与最长公共前缀 Diff
       // ============================================================
       const SENTINEL = '\u200B';
       const MAX_LIVE_BUFFER_GRAPHEMES = 160;
@@ -879,7 +914,12 @@ public enum WebClientHTML {
         };
       }
 
+      function sanitizePairingCode(raw) {
+        return String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+      }
+
       window.__keyBridgeComputeDiff = computeLiveDiff;
+      window.__keyBridgeSanitizeCode = sanitizePairingCode;
 
       // ============================================================
       // 2. 状态与 DOM 引用
@@ -929,7 +969,7 @@ public enum WebClientHTML {
       const STORAGE_TOKEN_KEY = 'iphone_key_bridge_token_v1';
       const STORAGE_MODE_KEY = 'iphone_key_bridge_mode_v1';
 
-      let mode = localStorage.getItem(STORAGE_MODE_KEY) === 'draft' ? 'draft' : 'live';
+      let mode = safeGetStorage(STORAGE_MODE_KEY) === 'draft' ? 'draft' : 'live';
       let localPaused = false;
       let extraExpanded = false;
       let token = loadInitialToken();
@@ -937,10 +977,12 @@ public enum WebClientHTML {
       let wsConnected = false;
       let reconnectTimer = null;
       let reconnectAttempt = 0;
+      let consecutiveHandshakeFailures = 0;
       let pingTimer = null;
       let seqCounter = 1;
       let lastRttMs = null;
       let echoHideTimer = null;
+      let wasCanvasLocked = false;
 
       let serverState = {
         acceptingInput: true,
@@ -953,31 +995,49 @@ public enum WebClientHTML {
       let committedText = '';
       let isProgrammaticUpdate = false;
       let recentSentHistory = '';
+      const activeRepeatCleanups = new Set();
+
+      function stopAllRepeats() {
+        for (const fn of activeRepeatCleanups) {
+          try { fn(); } catch (_) {}
+        }
+      }
 
       function loadInitialToken() {
         const params = new URLSearchParams(window.location.search);
-        const urlToken = (params.get('token') || '').trim().toUpperCase();
+        const urlToken = sanitizePairingCode(params.get('token') || '');
         if (urlToken) {
-          localStorage.setItem(STORAGE_TOKEN_KEY, urlToken);
+          safeSetStorage(STORAGE_TOKEN_KEY, urlToken);
           try {
-            window.history.replaceState({}, document.title, window.location.pathname);
+            params.delete('token');
+            const nextQuery = params.toString();
+            const nextURL = window.location.pathname + (nextQuery ? `?${nextQuery}` : '') + (window.location.hash || '');
+            window.history.replaceState({}, document.title, nextURL);
           } catch (_) {}
           return urlToken;
         }
-        return (localStorage.getItem(STORAGE_TOKEN_KEY) || '').trim().toUpperCase();
+        return sanitizePairingCode(safeGetStorage(STORAGE_TOKEN_KEY) || '');
       }
 
       // ============================================================
-      // 3. iOS Safari 键盘弹出视口动态贴合
+      // 3. iOS Safari 键盘弹出视口与底部抽屉动态贴合
       // ============================================================
       function syncViewportHeight() {
         const vv = window.visualViewport;
-        if (vv) {
-          els.app.style.height = vv.height + 'px';
-          els.app.style.top = vv.offsetTop + 'px';
-        } else {
-          els.app.style.height = window.innerHeight + 'px';
-          els.app.style.top = '0px';
+        const h = vv ? vv.height : window.innerHeight;
+        const top = vv ? vv.offsetTop : 0;
+        const kbOpen = vv ? (window.innerHeight - vv.height > 110) : false;
+
+        document.body.classList.toggle('keyboard-open', kbOpen);
+        els.app.style.height = h + 'px';
+        els.app.style.top = top + 'px';
+
+        // 同步底部抽屉高度，避免弹起软键盘时挡住 6 格配对码或确认按钮
+        for (const backdrop of [els.moreSheet, els.tokenModal]) {
+          if (backdrop && backdrop.style) {
+            backdrop.style.height = h + 'px';
+            backdrop.style.top = top + 'px';
+          }
         }
       }
 
@@ -990,7 +1050,7 @@ public enum WebClientHTML {
       syncViewportHeight();
 
       // ============================================================
-      // 4. WebSocket 连接管理与自动重连
+      // 4. WebSocket 连接管理与自动重连（区分离线与配对码失效）
       // ============================================================
       function canTransmitLive() {
         return wsConnected && !localPaused && serverState.acceptingInput && serverState.accessibilityGranted;
@@ -1006,6 +1066,13 @@ public enum WebClientHTML {
         }
       }
 
+      function probeHealthForAuthMismatch() {
+        if (typeof fetch !== 'function') return Promise.resolve(false);
+        return fetch('/api/health', { cache: 'no-store' })
+          .then((res) => res && res.ok)
+          .catch(() => false);
+      }
+
       function connectWebSocket() {
         clearTimeout(reconnectTimer);
         clearInterval(pingTimer);
@@ -1018,8 +1085,9 @@ public enum WebClientHTML {
         }
 
         if (ws) {
-          try { ws.close(); } catch (_) {}
+          const oldSocket = ws;
           ws = null;
+          try { oldSocket.close(); } catch (_) {}
         }
 
         const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -1027,25 +1095,31 @@ public enum WebClientHTML {
         updateUIState();
 
         const socket = new WebSocket(url);
+        let openedOnce = false;
         ws = socket;
 
         socket.onopen = () => {
+          if (ws !== socket) return;
+          openedOnce = true;
           wsConnected = true;
           reconnectAttempt = 0;
+          consecutiveHandshakeFailures = 0;
           closeTokenModal();
           const uaDevice = /iPad/i.test(navigator.userAgent) ? 'iPad' : 'iPhone';
           const isPWA = window.navigator.standalone === true;
-          sendWS({ type: 'hello', deviceName: isPWA ? `${uaDevice} · 主屏幕` : `${uaDevice} · Safari` });
+          const surface = isPWA ? T('主屏幕', 'Home Screen') : 'Safari';
+          sendWS({ type: 'hello', deviceName: `${uaDevice} · ${surface}` });
           sendWS({ type: 'ping', ts: performance.now() });
 
           pingTimer = setInterval(() => {
-            if (wsConnected) sendWS({ type: 'ping', ts: performance.now() });
+            if (ws === socket && wsConnected) sendWS({ type: 'ping', ts: performance.now() });
           }, 8000);
 
           updateUIState();
         };
 
         socket.onmessage = (event) => {
+          if (ws !== socket) return;
           let msg;
           try { msg = JSON.parse(event.data); } catch (_) { return; }
 
@@ -1061,39 +1135,72 @@ public enum WebClientHTML {
           } else if (msg.type === 'ack' && !msg.accepted) {
             if (msg.reason === 'paused') {
               serverState.acceptingInput = false;
-              flashEcho('Mac 已暂停');
+              flashEcho(T('Mac 已暂停', 'Mac Muted'));
             } else if (msg.reason === 'no_accessibility') {
               serverState.accessibilityGranted = false;
-              flashEcho('待授权限');
+              flashEcho(T('待授权限', 'No Access'));
+            } else if (msg.reason === 'secure_input') {
+              flashEcho(T('密码框已保护', 'Secure Input'));
+            } else if (msg.reason === 'payload_too_large') {
+              flashEcho(T('单次文本过长', 'Text Too Long'));
             }
             updateUIState();
           }
         };
 
         socket.onclose = (event) => {
+          if (ws !== socket) return;
           wsConnected = false;
           clearInterval(pingTimer);
+          stopAllRepeats();
           updateUIState();
 
           if (event.code === 4001) {
-            openTokenModal('Mac 已更换配对码，请输入新码或重新扫码。');
+            openTokenModal(T('Mac 已更换配对码，请输入新码或重新扫码。', 'Pairing code rotated on Mac. Enter the new code or scan the QR code.'));
             return;
           }
 
-          reconnectAttempt++;
-          const delay = Math.min(1000 * Math.pow(1.4, Math.min(reconnectAttempt - 1, 5)), 5000);
-          reconnectTimer = setTimeout(connectWebSocket, delay);
+          if (!openedOnce) {
+            consecutiveHandshakeFailures++;
+            if (consecutiveHandshakeFailures >= 2) {
+              probeHealthForAuthMismatch().then((serverAlive) => {
+                if (ws !== socket || wsConnected) return;
+                if (serverAlive) {
+                  openTokenModal(T('配对码不正确或尝试过于频繁，请核对 Mac 窗口中的 6 位配对码。', 'Invalid pairing code or rate-limited. Check the 6-character code on your Mac.'));
+                } else {
+                  scheduleReconnect();
+                }
+              });
+              return;
+            }
+          }
+
+          scheduleReconnect();
         };
 
-        socket.onerror = () => {};
+        socket.onerror = () => {
+          if (ws !== socket) return;
+        };
+      }
+
+      function scheduleReconnect() {
+        reconnectAttempt++;
+        const delay = Math.min(1000 * Math.pow(1.4, Math.min(reconnectAttempt - 1, 5)), 5000);
+        clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(connectWebSocket, delay);
       }
 
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible' && !wsConnected && token) {
+        if (document.visibilityState !== 'visible') {
+          stopAllRepeats();
+        } else if (!wsConnected && token) {
           reconnectAttempt = 0;
+          consecutiveHandshakeFailures = 0;
           connectWebSocket();
         }
       });
+      window.addEventListener('blur', stopAllRepeats);
+      window.addEventListener('pagehide', stopAllRepeats);
 
       // ============================================================
       // 5. 实时输入缓冲区 & 中文 IME / 语音 Diff 同步核心
@@ -1248,7 +1355,7 @@ public enum WebClientHTML {
       // ============================================================
       function setMode(nextMode) {
         mode = nextMode;
-        localStorage.setItem(STORAGE_MODE_KEY, mode);
+        safeSetStorage(STORAGE_MODE_KEY, mode);
         isComposing = false;
 
         if (mode === 'live') {
@@ -1317,6 +1424,7 @@ public enum WebClientHTML {
           els.inputArea.focus();
         } else if (!wsConnected) {
           reconnectAttempt = 0;
+          consecutiveHandshakeFailures = 0;
           connectWebSocket();
         }
       });
@@ -1337,16 +1445,23 @@ public enum WebClientHTML {
       });
 
       // ============================================================
-      // 7. 快捷按键（防键盘收起 + 长按连发）
+      // 7. 快捷按键（防键盘收起 + 长按连发 + 光标移位后缓冲同步重置）
       // ============================================================
+      const BUFFER_RESET_KEYS = new Set([
+        'enter', 'shift_enter', 'cmd_enter',
+        'left', 'right', 'up', 'down',
+        'cmd_z', 'tab', 'escape'
+      ]);
+
       function triggerSpecialKey(key) {
         if (!wsConnected || !serverState.acceptingInput || localPaused || !serverState.accessibilityGranted) {
-          flashEcho('已暂停');
+          flashEcho(T('已暂停', 'Paused'));
           return;
         }
         sendWS({ type: 'key', key: key, repeatCount: 1, seq: seqCounter++ });
         if (mode === 'live') {
-          if (key === 'enter' || key === 'shift_enter' || key === 'cmd_enter') {
+          if (BUFFER_RESET_KEYS.has(key)) {
+            isComposing = false;
             appendHistory(committedText);
             resetLiveBuffer(true);
           } else if (key === 'backspace') {
@@ -1377,12 +1492,17 @@ public enum WebClientHTML {
         const stopRepeat = () => {
           clearTimeout(holdTimeout);
           clearInterval(holdInterval);
+          holdTimeout = null;
+          holdInterval = null;
           btn.classList.remove('active-press');
+          activeRepeatCleanups.delete(stopRepeat);
         };
 
         const startPress = (e) => {
           e.preventDefault();
+          stopRepeat();
           btn.classList.add('active-press');
+          activeRepeatCleanups.add(stopRepeat);
           triggerSpecialKey(key);
           if (repeatable) {
             holdTimeout = setTimeout(() => {
@@ -1391,6 +1511,7 @@ public enum WebClientHTML {
           }
         };
 
+        btn.addEventListener('contextmenu', (e) => e.preventDefault());
         btn.addEventListener('pointerdown', startPress);
         btn.addEventListener('pointerup', stopRepeat);
         btn.addEventListener('pointercancel', stopRepeat);
@@ -1410,6 +1531,7 @@ public enum WebClientHTML {
         els.sheetTokenHint.textContent = token ? T(`已配对 (${token.slice(0, 2)}••••)`, `Paired (${token.slice(0, 2)}••••)`) : T('未设置', 'Not set');
         els.moreSheet.classList.add('show');
         syncModalBodyClass();
+        syncViewportHeight();
       }
 
       function closeMoreSheet() {
@@ -1439,7 +1561,7 @@ public enum WebClientHTML {
       });
 
       function renderPinSlots() {
-        const val = (els.tokenInput.value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+        const val = sanitizePairingCode(els.tokenInput.value);
         if (els.tokenInput.value !== val) {
           els.tokenInput.value = val;
         }
@@ -1456,6 +1578,7 @@ public enum WebClientHTML {
         renderPinSlots();
         els.tokenModal.classList.add('show');
         syncModalBodyClass();
+        syncViewportHeight();
         setTimeout(() => { try { els.tokenInput.focus(); } catch (_) {} }, 120);
       }
 
@@ -1465,27 +1588,37 @@ public enum WebClientHTML {
         syncModalBodyClass();
       }
 
-      els.tokenInput.addEventListener('input', renderPinSlots);
-      els.tokenModal.addEventListener('click', (e) => {
-        if (e.target === els.tokenModal && token) closeTokenModal();
-      });
-
-      els.btnSaveToken.addEventListener('click', () => {
-        const nextToken = (els.tokenInput.value || '').trim().toUpperCase();
+      function submitToken() {
+        const nextToken = sanitizePairingCode(els.tokenInput.value);
         if (nextToken.length < 4) {
-          els.tokenError.textContent = '请输入 Mac 上显示的 6 位配对码。';
+          els.tokenError.textContent = T('请输入 Mac 上显示的 6 位配对码。', 'Enter the 6-character pairing code shown on your Mac.');
           return;
         }
         token = nextToken;
-        localStorage.setItem(STORAGE_TOKEN_KEY, token);
+        safeSetStorage(STORAGE_TOKEN_KEY, token);
         closeTokenModal();
         reconnectAttempt = 0;
+        consecutiveHandshakeFailures = 0;
         connectWebSocket();
+      }
+
+      els.tokenInput.addEventListener('input', renderPinSlots);
+      els.tokenInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          submitToken();
+        }
       });
+      els.tokenModal.addEventListener('click', (e) => {
+        if (e.target === els.tokenModal && token) closeTokenModal();
+      });
+      els.btnSaveToken.addEventListener('click', submitToken);
 
       function applyStaticLocale() {
         if (isZh) return;
         const setTxt = (id, text) => { const n = document.getElementById(id); if (n) n.textContent = text; };
+        const setAria = (id, label) => { const n = document.getElementById(id); if (n && n.setAttribute) n.setAttribute('aria-label', label); };
+
         setTxt('historyPreview', 'Tap below to type or dictate directly to your Mac');
         setTxt('keyUndo', 'Undo');
         setTxt('keyCmdEnter', '⌘⏎');
@@ -1498,15 +1631,25 @@ public enum WebClientHTML {
         setTxt('sheetSwitchModeTitle', 'Switch Input Mode');
         setTxt('sheetClearScreenTitle', 'Clear Phone Canvas');
         setTxt('sheetClearScreenSub', 'Does not delete text on Mac');
-        setTxt('sheetOpenTokenTitle', 'Change 6-Digit PIN');
+        setTxt('sheetOpenTokenTitle', 'Change 6-Character Code');
         setTxt('tokenTitle', 'Pair with Mac');
-        setTxt('tokenDesc', 'Enter the 6-digit PIN shown in KeyBridge on your Mac, or scan the QR code.');
+        setTxt('tokenDesc', 'Enter the 6-character code shown in KeyBridge on your Mac, or scan the QR code.');
         setTxt('btnSaveToken', 'Connect Mac');
         setTxt('btnOverlayDraft', 'Draft Mode');
+
+        setAria('statusCapsule', 'Connection status');
+        setAria('btnLocalPause', 'Pause or resume live typing');
+        setAria('btnMore', 'More settings');
+        setAria('btnToggleExtra', 'More keys');
+        setAria('keyBackspace', 'Backspace');
+        setAria('keyLeft', 'Left arrow');
+        setAria('keyRight', 'Right arrow');
+        setAria('keyUp', 'Up arrow');
+        setAria('keyDown', 'Down arrow');
       }
 
       // ============================================================
-      // 9. 全局状态渲染
+      // 9. 全局状态渲染（含防锁屏期误敲倒灌保护）
       // ============================================================
       function updateUIState() {
         els.btnLocalPause.classList.toggle('is-paused', localPaused);
@@ -1553,6 +1696,25 @@ public enum WebClientHTML {
         els.canvasWrap.classList.toggle('locked', shouldLock);
         els.pauseOverlay.classList.toggle('show', shouldLock);
         els.lockEmblem.classList.toggle('is-off', !wsConnected);
+
+        // 锁屏时置为只读并失焦，解锁时重置实时缓冲杜绝暂停期内容倒灌发给 Mac
+        if (shouldLock && !wasCanvasLocked) {
+          stopAllRepeats();
+          isComposing = false;
+          els.inputArea.readOnly = true;
+          if (document.activeElement === els.inputArea) {
+            try { els.inputArea.blur(); } catch (_) {}
+          }
+        } else if (!shouldLock && wasCanvasLocked) {
+          els.inputArea.readOnly = false;
+          if (mode === 'live') {
+            isComposing = false;
+            resetLiveBuffer(false);
+          }
+        } else if (!shouldLock) {
+          els.inputArea.readOnly = false;
+        }
+        wasCanvasLocked = shouldLock;
 
         if (shouldLock) {
           if (!wsConnected) {

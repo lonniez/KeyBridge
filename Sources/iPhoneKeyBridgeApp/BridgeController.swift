@@ -4,9 +4,52 @@ import AppKit
 import CoreImage
 import CoreImage.CIFilterBuiltins
 import Carbon
+import Security
 import KeyBridgeCore
 
-/// 管理局域网服务、双开关控制、安全配对码、权限轮询与实时日志
+/// 使用 macOS 原生 Keychain 安全存取配对码（仅限本机解锁后访问，不写入明文 plist）
+private enum KeychainTokenStore {
+    private static let service = "io.keybridge.mac"
+    private static let account = "pairing-token"
+
+    static func load() -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        guard status == errSecSuccess,
+              let data = item as? Data,
+              let str = String(data: data, encoding: .utf8),
+              str.count >= 4 else {
+            return nil
+        }
+        return str
+    }
+
+    @discardableResult
+    static func save(_ token: String) -> Bool {
+        let data = Data(token.utf8)
+        let baseQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+        SecItemDelete(baseQuery as CFDictionary)
+
+        var addQuery = baseQuery
+        addQuery[kSecValueData as String] = data
+        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        let status = SecItemAdd(addQuery as CFDictionary, nil)
+        return status == errSecSuccess
+    }
+}
+
+/// 管理局域网服务、双开关控制、Keychain 配对码、权限轮询与实时日志
 @MainActor
 final class BridgeController: ObservableObject {
     private enum DefaultsKey {
@@ -14,7 +57,7 @@ final class BridgeController: ObservableObject {
         static let acceptingInput = "kb.acceptingInput"
         static let injectionMode = "kb.injectionMode"
         static let port = "kb.port"
-        static let pairingToken = "kb.pairingToken"
+        static let legacyPlaintextToken = "kb.pairingToken"
         static let useBonjourURL = "kb.useBonjourURL"
         static let privacyMode = "kb.privacyMode"
         static let globalHotkeyEnabled = "kb.globalHotkeyEnabled"
@@ -53,7 +96,9 @@ final class BridgeController: ObservableObject {
 
     @Published var pairingToken: String {
         didSet {
-            UserDefaults.standard.set(pairingToken, forKey: DefaultsKey.pairingToken)
+            if !isPreviewOnly {
+                _ = KeychainTokenStore.save(pairingToken)
+            }
             regenerateQRCode()
         }
     }
@@ -117,6 +162,7 @@ final class BridgeController: ObservableObject {
     private let injector = TextInjector(dryRun: false)
     private var server: LocalServer?
     private var permissionTimer: Timer?
+    private var wakeObserver: NSObjectProtocol?
     private var hotKeyCenter: GlobalHotKeyCenter?
     private let ciContext = CIContext()
     private let isPreviewOnly: Bool
@@ -125,18 +171,37 @@ final class BridgeController: ObservableObject {
         self.isPreviewOnly = previewOnly
         let defaults = UserDefaults.standard
 
-        // 首次启动默认开启局域网服务与实时接收，用户随时可在菜单栏或按 ⌥⌘K 关闭
         let initialService = defaults.object(forKey: DefaultsKey.serviceEnabled) as? Bool ?? true
         let initialAccepting = defaults.object(forKey: DefaultsKey.acceptingInput) as? Bool ?? true
         let initialModeRaw = defaults.string(forKey: DefaultsKey.injectionMode) ?? InjectionMode.direct.rawValue
         let initialPortInt = defaults.integer(forKey: DefaultsKey.port)
         let initialPort: UInt16 = (initialPortInt >= 1024 && initialPortInt <= 65535) ? UInt16(initialPortInt) : 18429
-        let savedToken = defaults.string(forKey: DefaultsKey.pairingToken)
-        let initialToken = previewOnly ? "K7M9P2" : ((savedToken?.count ?? 0) >= 4 ? savedToken! : NetworkUtils.generatePairingToken())
+
+        // 优先从 macOS Keychain 读取配对码；清理旧版明文 UserDefaults 残留
+        let initialToken: String
+        if previewOnly {
+            initialToken = "K7M9P2"
+        } else {
+            let keychainToken = KeychainTokenStore.load()
+            let legacyToken = defaults.string(forKey: DefaultsKey.legacyPlaintextToken)
+            if legacyToken != nil {
+                defaults.removeObject(forKey: DefaultsKey.legacyPlaintextToken)
+            }
+            if let existing = keychainToken {
+                initialToken = existing
+            } else if let migrated = legacyToken, migrated.count >= 4 {
+                initialToken = migrated
+                _ = KeychainTokenStore.save(migrated)
+            } else {
+                let generated = NetworkUtils.generatePairingToken()
+                initialToken = generated
+                _ = KeychainTokenStore.save(generated)
+            }
+        }
+
         let initialBonjour = defaults.object(forKey: DefaultsKey.useBonjourURL) as? Bool ?? false
         let initialPrivacy = defaults.object(forKey: DefaultsKey.privacyMode) as? Bool ?? false
         let initialHotkey = defaults.object(forKey: DefaultsKey.globalHotkeyEnabled) as? Bool ?? true
-        // 默认不占顶部状态栏，使用独立窗口 + Dock 图标 + ⌥⌘O 随时唤起
         let initialShowInMenuBar = defaults.object(forKey: DefaultsKey.showInMenuBar) as? Bool ?? false
         let initialAlwaysOnTop = defaults.object(forKey: DefaultsKey.alwaysOnTop) as? Bool ?? false
 
@@ -164,7 +229,7 @@ final class BridgeController: ObservableObject {
             self.recentEvents = [
                 InputEventRecord(
                     timestamp: Date(),
-                    summary: L10n.t("实时输入 +7 字", "Live +12 chars"),
+                    summary: "Live +12",
                     previewText: L10n.t("今晚八点见，顺便聊聊设计", "See you at 8pm tonight!"),
                     characterCount: 12,
                     accepted: true
@@ -174,12 +239,11 @@ final class BridgeController: ObservableObject {
             return
         }
 
-        defaults.set(initialToken, forKey: DefaultsKey.pairingToken)
-
         self.accessibilityGranted = TextInjector.isAccessibilityTrusted(prompt: false)
         setupServer()
         refreshNetworkInfo()
-        startPermissionPolling()
+        updatePermissionPolling()
+        observeSystemWake()
         updateGlobalHotKey()
 
         if serviceEnabled {
@@ -193,7 +257,7 @@ final class BridgeController: ObservableObject {
         boundPort ?? port
     }
 
-    /// 供浏览器打开的基础地址（不含 token）
+    /// 供浏览器打开的基础地址（不含配对码）
     var displayBaseURL: String {
         let host: String
         if useBonjourURL {
@@ -224,16 +288,30 @@ final class BridgeController: ObservableObject {
         let newToken = NetworkUtils.generatePairingToken()
         pairingToken = newToken
         server?.rotatePairingToken(newToken)
-        showCopyFeedback(L10n.t("已生成新配对码，旧设备已断开", "PIN rotated · old sessions disconnected"))
+        showCopyFeedback(L10n.t("已生成新配对码，旧设备已断开", "Code rotated · old sessions disconnected"))
+    }
+
+    func applyPortDraft() {
+        let trimmed = portDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let parsed = Int(trimmed), parsed >= 1024, parsed <= 65535 else {
+            portDraft = String(port)
+            showCopyFeedback(L10n.t("端口需在 1024–65535 之间", "Port must be 1024–65535"))
+            return
+        }
+        applyNewPort(UInt16(parsed))
     }
 
     func applyNewPort(_ newPort: UInt16) {
         guard newPort >= 1024 else { return }
         port = newPort
+        portDraft = String(newPort)
+        lastError = nil
+        boundPort = nil
         if serviceEnabled {
             server?.start(port: port, enableBonjour: true)
         }
         regenerateQRCode()
+        showCopyFeedback(L10n.t("已切换至端口 \(String(newPort))", "Switched to port \(String(newPort))"))
     }
 
     func copyPairingURL() {
@@ -245,7 +323,7 @@ final class BridgeController: ObservableObject {
     func copyTokenOnly() {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(pairingToken, forType: .string)
-        showCopyFeedback(L10n.t("已复制配对码 \(pairingToken)", "PIN \(pairingToken) copied"))
+        showCopyFeedback(L10n.t("已复制配对码 \(pairingToken)", "Code \(pairingToken) copied"))
     }
 
     func requestAccessibilityPermission() {
@@ -259,27 +337,30 @@ final class BridgeController: ObservableObject {
     func shutdown() {
         permissionTimer?.invalidate()
         permissionTimer = nil
+        if let wakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
+            self.wakeObserver = nil
+        }
         hotKeyCenter?.unregisterAll()
         hotKeyCenter = nil
+        injector.cancelPendingInjections()
+        injector.flushPendingPasteboardRestoreSync()
         server?.stop()
     }
 
-    /// 全局快捷键 ⌥⌘K 行为：若服务关着则打开并开启接收；若服务开着则切换允许/暂停接收
+    /// 全局快捷键 ⌥⌘K 行为：仅在「局域网服务总开关」开启时切换允许/暂停接收，绝不绕过总开关私自重启端口
     func handleHotKeyToggle() {
-        if !serviceEnabled {
-            acceptingInput = true
-            serviceEnabled = true
-        } else {
-            acceptingInput.toggle()
-        }
+        guard serviceEnabled else { return }
+        acceptingInput.toggle()
     }
 
     // MARK: - 内部实现
 
     private func setupServer() {
+        // 统一通过 DispatchQueue.main.async 保证严格 FIFO 顺序，防止状态回调乱序覆盖
         let callbacks = ServerCallbacks(
             onServerStateChanged: { [weak self] running, boundPort, errorMsg in
-                Task { @MainActor [weak self] in
+                DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
                     self.isListening = running
                     self.boundPort = boundPort
@@ -289,14 +370,14 @@ final class BridgeController: ObservableObject {
                 }
             },
             onClientsChanged: { [weak self] devices in
-                Task { @MainActor [weak self] in
+                DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
                     self.connectedDevices = devices
                     self.onStatusVisualChanged?()
                 }
             },
             onInputEvent: { [weak self] record in
-                Task { @MainActor [weak self] in
+                DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
                     self.recentEvents.insert(record, at: 0)
                     if self.recentEvents.count > 12 {
@@ -319,10 +400,15 @@ final class BridgeController: ObservableObject {
     private func applyServiceEnabledChange() {
         if serviceEnabled {
             lastError = nil
+            boundPort = nil
             refreshNetworkInfo()
+            updatePermissionPolling()
             server?.start(port: port, enableBonjour: true)
         } else {
+            boundPort = nil
+            lastError = nil
             server?.stop()
+            updatePermissionPolling()
         }
         onStatusVisualChanged?()
     }
@@ -334,24 +420,35 @@ final class BridgeController: ObservableObject {
             let center = GlobalHotKeyCenter()
             // ⌥⌘K (keyCode 40)：快速暂停/恢复实时接收
             center.register(keyCode: 40, modifiers: UInt32(optionKey | cmdKey)) { [weak self] in
-                Task { @MainActor [weak self] in
-                    self?.handleHotKeyToggle()
-                }
+                self?.handleHotKeyToggle()
             }
             // ⌥⌘O (keyCode 31)：随时唤出/隐藏主控制窗口
             center.register(keyCode: 31, modifiers: UInt32(optionKey | cmdKey)) { [weak self] in
-                Task { @MainActor [weak self] in
-                    self?.onToggleMainWindowRequested?()
-                }
+                self?.onToggleMainWindowRequested?()
             }
             hotKeyCenter = center
         }
     }
 
-    private func startPermissionPolling() {
+    private func updatePermissionPolling() {
+        permissionTimer?.invalidate()
+        permissionTimer = nil
+        guard serviceEnabled, !isPreviewOnly else { return }
         permissionTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
+            DispatchQueue.main.async { [weak self] in
                 self?.checkAccessibilityNow()
+            }
+        }
+    }
+
+    private func observeSystemWake() {
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                self?.refreshNetworkInfo()
             }
         }
     }

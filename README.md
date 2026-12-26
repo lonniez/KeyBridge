@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/banner.svg" alt="KeyBridge — Real-time iPhone to Mac wireless keyboard" width="100%" />
+  <img src="docs/assets/banner-en.svg" alt="KeyBridge — Real-time iPhone to Mac wireless keyboard" width="100%" />
 </p>
 
 <p align="center">
@@ -9,8 +9,8 @@
 <p align="center">
   <a href="https://github.com/lonniez/KeyBridge/releases/latest"><img src="https://img.shields.io/badge/Download-macOS%20DMG%20(2%20MB)-C86442?style=flat-square&logo=apple&logoColor=white" alt="Download macOS DMG" /></a>
   <img src="https://img.shields.io/badge/macOS-14.0%2B%20Universal-181715?style=flat-square&logo=apple&logoColor=white" alt="macOS 14+ Universal" />
-  <img src="https://img.shields.io/badge/Swift-5.10%2B%20Native-2F7D65?style=flat-square&logo=swift&logoColor=white" alt="Pure Swift" />
-  <img src="https://img.shields.io/badge/Dependencies-Zero-4A5568?style=flat-square" alt="Zero Dependencies" />
+  <img src="https://img.shields.io/badge/Swift-5.10%2B%20%2F%206%20Native-2F7D65?style=flat-square&logo=swift&logoColor=white" alt="Pure Swift" />
+  <img src="https://img.shields.io/badge/Dependencies-Zero-4A5568?style=flat-square&logoColor=white" alt="Zero Dependencies" />
   <img src="https://img.shields.io/badge/License-MIT-6B675E?style=flat-square" alt="MIT License" />
 </p>
 
@@ -24,10 +24,12 @@ Apple's Continuity ecosystem gets surprisingly close, yet leaves one gap wide op
 - **iPhone Mirroring** types *from* Mac *to* iPhone — the opposite direction.
 - **Bluetooth HID** is restricted on iOS (`CoreBluetooth` blocks standard HID `0x1812` peripheral advertising).
 
-KeyBridge fills that gap cleanly using a single native macOS Swift app (~2 MB universal binary) that serves a lightweight Safari/PWA canvas on your LAN.
+KeyBridge fills that gap cleanly with a single native macOS Swift app (~2 MB universal DMG installer) that serves a lightweight Safari/PWA canvas on your LAN.
 
 <p align="center">
-  <img src="docs/assets/demo.gif" alt="KeyBridge live typing, dictation diff, and ⌥⌘K mute demo" width="100%" />
+  <img src="docs/assets/demo.gif" alt="KeyBridge animated walkthrough of live typing, dictation diff, and ⌥⌘K mute lock" width="100%" />
+  <br />
+  <sub><em>Animated UI walkthrough illustrating live typing, dictation diff, and instant <code>⌥⌘K</code> mute lock.</em></sub>
 </p>
 
 <p align="center">
@@ -52,29 +54,29 @@ KeyBridge fills that gap cleanly using a single native macOS Swift app (~2 MB un
 
 ## Key Features
 
-- **Scan & Type in 3 Seconds** — Open KeyBridge on Mac, scan the QR code with iPhone Camera, and start typing with any iOS keyboard (built-in 9-key/QWERTY, swipe, handwriting, iOS Dictation, or third-party IMEs). Add to Home Screen for a full-screen app feel.
+- **Scan & Type in 3 Seconds** — Open KeyBridge on Mac, scan the QR code with iPhone Camera, and start typing with any iOS keyboard (built-in 9-key/QWERTY, swipe, handwriting, iOS Dictation, or third-party IMEs). Add to Home Screen for a full-screen PWA feel.
 - **Triple Kill-Switch Control**
-  1. **Master Server Switch**: Closes the TCP listener and removes Bonjour advertising completely — zero open ports when off.
-  2. **Live Input Gate (`⌥⌘K`)**: Global shortcut that instantly mutes all injection on Mac and locks the iPhone canvas in real time.
+  1. **Master Server Switch**: Closes the TCP listener, halts any queued input, and removes Bonjour advertising completely — zero open ports when off (and `⌥⌘K` will never reopen it).
+  2. **Live Input Gate (`⌥⌘K`)**: Global shortcut that atomically cancels in-flight keystrokes, mutes injection on Mac, and locks the iPhone canvas (`readOnly`) in real time.
   3. **iPhone Local Lock**: One tap on the phone prevents accidental pocket keystrokes.
 - **Zero Clipboard Pollution (Dual Injection Engine)**
-  - **Direct Mode (Default)**: Injects Unicode via `CGEventKeyboardSetUnicodeString` in grapheme-safe chunks (`≤ 16` UTF-16 code units, dodging macOS's undocumented 20-unit truncation limit) with empty `keyUp` events (preventing duplicate characters in Electron/Chromium).
-  - **Clipboard Fallback (Optional)**: For edge-case remote desktop or legacy apps, writes to `.currentHostOnly` + `org.nspasteboard.TransientType` pasteboard and restores your previous clipboard after 250ms.
+  - **Direct Mode (Default)**: Injects Unicode via `CGEventKeyboardSetUnicodeString` in grapheme-safe chunks (`≤ 16` UTF-16 code units, dodging macOS's undocumented 20-unit truncation limit) with empty `keyUp` events (preventing duplicate characters in Electron/Chromium), active `IsSecureEventInputEnabled()` checks, and dynamic keyboard layout resolution (AZERTY / Dvorak / QWERTZ safe).
+  - **Clipboard Fallback (Optional)**: For edge-case remote desktop or legacy apps, writes to `.currentHostOnly` + `org.nspasteboard.TransientType` pasteboard (skipping password manager `ConcealedType` items) and restores your previous clipboard after 300ms.
 - **Built for Real Writing**
   - **Live Mode** streams every committed word & dictation correction directly to your active Mac cursor.
   - **Draft Mode** lets you dictate or edit a full paragraph first, then send (or send + Return) in one tap.
   - **Floating 4-Key Dock** (`Backspace`, `Shift+Return`, `⌘` Expand, `Return`) hugs the iOS keyboard via `visualViewport` without dismissing focus; tap `⌘` to reveal `← → ↑ ↓`, `Undo`, `⌘⏎`, `Tab`, and `Esc`.
-- **Automatic Bilingual UI** — Automatically adapts to English or Simplified Chinese based on system/browser language.
+- **Automatic Bilingual UI** — Automatically adapts to English or Simplified Chinese based on system/browser language (with `?lang=en` / `?lang=zh` override).
 
 ---
 
 ## Architecture & Security Model
 
 <p align="center">
-  <img src="docs/assets/architecture.svg" alt="KeyBridge architecture and triple-gate security pipeline" width="100%" />
+  <img src="docs/assets/architecture-en.svg" alt="KeyBridge architecture and triple-gate security pipeline" width="100%" />
 </p>
 
-All traffic stays strictly inside your local Wi-Fi network. WebSocket upgrades require a 6-digit pairing PIN verified in constant time (`HTTP 401` on mismatch), and rotating the PIN immediately disconnects all existing sessions. See [SECURITY.md](SECURITY.md) for the full threat model and plaintext LAN boundary notes.
+All traffic stays strictly inside your local Wi-Fi network (AWDL disabled). WebSocket upgrades enforce a Keychain-backed 6-character pairing code verified in constant time, strict `Host`/`Origin` same-origin checks (`HTTP 403` on cross-site attempts), per-IP brute-force rate limiting (`HTTP 429`), and instant session revocation (`4001`) on code rotation. See [SECURITY.md](SECURITY.md) for the full threat model and honest plaintext LAN / password-field boundaries.
 
 ---
 
@@ -83,7 +85,7 @@ All traffic stays strictly inside your local Wi-Fi network. WebSocket upgrades r
 Building a browser-based remote keyboard for iOS Safari hits two notorious WebKit edge cases: live dictation edits previous characters mid-sentence, and pressing Backspace in an empty `<textarea>` emits no input events at all.
 
 <p align="center">
-  <img src="docs/assets/ime-diff-flow.svg" alt="Grapheme-safe prefix diff and invisible zero-width space sentinel" width="100%" />
+  <img src="docs/assets/ime-diff-flow-en.svg" alt="Grapheme-safe prefix diff and invisible zero-width space sentinel" width="100%" />
 </p>
 
 ---
@@ -92,7 +94,11 @@ Building a browser-based remote keyboard for iOS Safari hits two notorious WebKi
 
 ### Option 1: Direct Download (Recommended, ~2 MB Universal DMG)
 
-1. Download **[KeyBridge-1.0.0-macOS-universal.dmg](https://github.com/lonniez/KeyBridge/releases/latest)** (supports both Apple Silicon & Intel Macs, macOS 14.0+).
+1. Download **[KeyBridge-1.0.1-macOS-universal.dmg](https://github.com/lonniez/KeyBridge/releases/latest)** (supports both Apple Silicon & Intel Macs, macOS 14.0+).
+   - Optional checksum verification (download the matching `.sha256` file alongside the `.dmg`):
+     ```bash
+     shasum -a 256 -c KeyBridge-1.0.1-macOS-universal.dmg.sha256
+     ```
 2. Open the `.dmg` and drag **KeyBridge.app** into **Applications**.
 3. **First launch note (Not yet Apple-notarized)**: Because this open-source build uses ad-hoc signing without a paid Apple Developer ID, run once in Terminal to clear the download quarantine flag, then open normally:
    ```bash
@@ -107,10 +113,10 @@ Only **macOS 14.0+** and **Xcode Command Line Tools** are required:
 git clone https://github.com/lonniez/KeyBridge.git
 cd KeyBridge
 
-# Run all 6 unit & end-to-end WebSocket self-tests
+# Run 10 Swift core/security self-tests + WebKit JavaScriptCore mobile tests
 make test
 
-# Build signed native app bundle -> dist/iPhoneKeyBridge.app
+# Build signed native app bundle -> dist/KeyBridge.app
 make app
 
 # Or build a universal drag-and-drop DMG -> dist/release/
@@ -121,7 +127,7 @@ make dmg
 1. **Grant Accessibility Permission (one-time)**: Click the orange banner in KeyBridge → *System Settings → Privacy & Security → Accessibility* → enable **KeyBridge**. It activates automatically within 2 seconds without restarting.
 2. **Connect iPhone**: Make sure your iPhone and Mac are on the same Wi-Fi, scan the QR code with iPhone Camera, and start typing.
 3. **Shortcuts**:
-   - `⌥ ⌘ K` — Toggle live input mute/resume from any app
+   - `⌥ ⌘ K` — Toggle live input mute/resume from any app (while server is on)
    - `⌥ ⌘ O` — Show/hide the KeyBridge control window (menu bar icon is optional in Preferences for crowded notched screens)
 
 ### Tip: Keep Accessibility Permission Across Rebuilds
@@ -131,7 +137,7 @@ By default, `./scripts/build_app.sh` uses ad-hoc signing (`--sign -`), which bin
 KEYBRIDGE_SIGN_IDENTITY="Your Local Cert Name" ./scripts/build_app.sh
 ```
 
-And if you only want to tweak the **iPhone web UI**, drop a custom file at `~/Library/Application Support/KeyBridge/client.html` — KeyBridge hot-loads it on refresh without recompiling the Mac binary.
+During **Debug** development (`swift run iPhoneKeyBridge`), you can also hot-reload the iPhone web UI from `~/Library/Application Support/KeyBridge/client.html` (disabled in Release builds for security).
 
 ---
 
@@ -139,16 +145,19 @@ And if you only want to tweak the **iPhone web UI**, drop a custom file at `~/Li
 
 ```text
 Sources/
-├── KeyBridgeCore/          # Zero-dependency core library
-│   ├── Protocol.swift      # Typed bidirectional JSON WebSocket messages
-│   ├── WebSocketCodec.swift# Pure RFC 6455 handshake, masking & fragmented frame codec
-│   ├── LocalServer.swift   # Single-port NWListener (HTTP + WS + Bonjour + PIN auth)
-│   ├── TextInjector.swift  # Dual-engine injector (CGEvent ≤16 UTF-16 chunks + clipboard fallback)
-│   ├── NetworkUtils.swift  # Physical LAN IPv4 (filters utun/VPN) & .local resolver
-│   └── WebClientHTML.swift # Embedded zero-dependency iPhone Safari / PWA client
-├── iPhoneKeyBridgeApp/     # Native SwiftUI/AppKit macOS desktop app
-└── KeyBridgeSelfTest/      # Standalone unit & end-to-end integration test runner
-scripts/build_app.sh        # One-command release .app bundle packager
+├── KeyBridgeCore/           # Zero-dependency core library (Swift 6 strict-concurrency ready)
+│   ├── Protocol.swift       # Minimal-privilege bidirectional JSON WebSocket messages
+│   ├── WebSocketCodec.swift # Pure RFC 6455 handshake, masking, security headers & frame codec
+│   ├── LocalServer.swift    # Single-port NWListener (HTTP + WS + Bonjour + Origin/Host + 429 guard)
+│   ├── TextInjector.swift   # Dual-engine injector (≤16 UTF-16 CGEvent, Secure Input, dynamic layout)
+│   ├── NetworkUtils.swift   # Physical LAN IPv4 (filters utun/VPN) & .local resolver
+│   └── WebClientHTML.swift  # Embedded zero-dependency iPhone Safari / PWA client
+├── iPhoneKeyBridgeApp/      # Native SwiftUI/AppKit macOS desktop app (Keychain + Carbon hotkeys)
+└── KeyBridgeSelfTest/       # Standalone 10-suite security & integration test runner
+scripts/
+├── build_app.sh             # Unified signed KeyBridge.app bundler
+├── build_dmg.sh             # Universal (arm64 + x86_64) drag-and-drop DMG packager
+└── test_web_client.py       # WebKit JavaScriptCore tests for mobile client JS
 ```
 
 ## Contributing & License

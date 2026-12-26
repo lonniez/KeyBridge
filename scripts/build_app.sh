@@ -2,25 +2,43 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-APP_NAME="iPhoneKeyBridge"
+VERSION="${KEYBRIDGE_VERSION:-1.0.1}"
+BUILD_NUMBER="${KEYBRIDGE_BUILD_NUMBER:-2}"
+PRODUCT_NAME="iPhoneKeyBridge"
 DISPLAY_NAME="KeyBridge"
 BUNDLE_ID="${KEYBRIDGE_BUNDLE_ID:-io.keybridge.mac}"
 SIGN_IDENTITY="${KEYBRIDGE_SIGN_IDENTITY:--}"
-BUNDLE_DIR="$PROJECT_DIR/dist/${APP_NAME}.app"
+ARCH_MODE="${KEYBRIDGE_ARCH:-native}" # native | universal
+OUT_DIR="${KEYBRIDGE_OUT_DIR:-$PROJECT_DIR/dist}"
+BUNDLE_DIR="$OUT_DIR/${DISPLAY_NAME}.app"
 CONTENTS_DIR="$BUNDLE_DIR/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
 
-echo "🔨 [1/4] 编译 Release 版本..."
 cd "$PROJECT_DIR"
-swift build -c release --product "$APP_NAME"
-BIN_PATH="$(swift build -c release --show-bin-path)/$APP_NAME"
 
-echo "📦 [2/4] 组装 macOS 应用包 $BUNDLE_DIR ..."
+echo "[1/4] Building Release binary (mode: $ARCH_MODE)..."
+if [[ "$ARCH_MODE" == "universal" ]]; then
+    if swift build -c release --arch arm64 --arch x86_64 --product "$PRODUCT_NAME"; then
+        BIN_PATH="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/$PRODUCT_NAME"
+    else
+        echo "Warning: universal build unavailable on this toolchain, falling back to native ($(uname -m))..."
+        swift build -c release --product "$PRODUCT_NAME"
+        BIN_PATH="$(swift build -c release --show-bin-path)/$PRODUCT_NAME"
+    fi
+else
+    swift build -c release --product "$PRODUCT_NAME"
+    BIN_PATH="$(swift build -c release --show-bin-path)/$PRODUCT_NAME"
+fi
+
+echo "Binary architectures:"
+lipo -info "$BIN_PATH" || file "$BIN_PATH"
+
+echo "[2/4] Assembling $BUNDLE_DIR..."
 rm -rf "$BUNDLE_DIR"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
-cp "$BIN_PATH" "$MACOS_DIR/$APP_NAME"
-chmod +x "$MACOS_DIR/$APP_NAME"
+cp "$BIN_PATH" "$MACOS_DIR/$DISPLAY_NAME"
+chmod +x "$MACOS_DIR/$DISPLAY_NAME"
 
 cat > "$CONTENTS_DIR/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -30,7 +48,7 @@ cat > "$CONTENTS_DIR/Info.plist" << EOF
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleExecutable</key>
-    <string>iPhoneKeyBridge</string>
+    <string>${DISPLAY_NAME}</string>
     <key>CFBundleIdentifier</key>
     <string>${BUNDLE_ID}</string>
     <key>CFBundleInfoDictionaryVersion</key>
@@ -42,9 +60,9 @@ cat > "$CONTENTS_DIR/Info.plist" << EOF
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>${VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>${BUILD_NUMBER}</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>LSMinimumSystemVersion</key>
@@ -63,7 +81,7 @@ cat > "$CONTENTS_DIR/Info.plist" << EOF
 </plist>
 EOF
 
-echo "🎨 [3/4] 生成应用图标 AppIcon.icns ..."
+echo "[3/4] Generating AppIcon.icns..."
 ICONSET_DIR="$PROJECT_DIR/.build/AppIcon.iconset"
 rm -rf "$ICONSET_DIR"
 mkdir -p "$ICONSET_DIR"
@@ -144,28 +162,23 @@ func renderPNG(size: Int, to path: String) {
 }
 
 let specs: [(String, Int)] = [
-    ("icon_16x16.png", 16),
-    ("icon_16x16@2x.png", 32),
-    ("icon_32x32.png", 32),
-    ("icon_32x32@2x.png", 64),
-    ("icon_128x128.png", 128),
-    ("icon_128x128@2x.png", 256),
-    ("icon_256x256.png", 256),
-    ("icon_256x256@2x.png", 512),
-    ("icon_512x512.png", 512),
-    ("icon_512x512@2x.png", 1024)
+    ("icon_16x16.png", 16), ("icon_16x16@2x.png", 32),
+    ("icon_32x32.png", 32), ("icon_32x32@2x.png", 64),
+    ("icon_128x128.png", 128), ("icon_128x128@2x.png", 256),
+    ("icon_256x256.png", 256), ("icon_256x256@2x.png", 512),
+    ("icon_512x512.png", 512), ("icon_512x512@2x.png", 1024)
 ]
-for (name, sz) in specs {
-    renderPNG(size: sz, to: "\(outDir)/\(name)")
-}
+for (name, sz) in specs { renderPNG(size: sz, to: "\(outDir)/\(name)") }
 SWIFT_EOF
 
 if command -v iconutil >/dev/null 2>&1; then
     iconutil -c icns "$ICONSET_DIR" -o "$RESOURCES_DIR/AppIcon.icns"
+else
+    echo "Warning: iconutil not found, skipping .icns conversion."
 fi
 rm -rf "$ICONSET_DIR"
 
-echo "✍️ [4/4] 对应用包进行代码签名（支持通过 KEYBRIDGE_SIGN_IDENTITY 指定本地固定证书）..."
+echo "[4/4] Signing $BUNDLE_DIR (identity: $SIGN_IDENTITY)..."
 codesign --force --deep --sign "$SIGN_IDENTITY" --identifier "$BUNDLE_ID" "$BUNDLE_DIR"
 
-echo "✅ 打包完成：$BUNDLE_DIR"
+echo "Done: $BUNDLE_DIR"

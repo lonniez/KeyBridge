@@ -618,7 +618,7 @@ struct MenuBarView: View {
                             }
                         }
                         .buttonStyle(.plain)
-                        .help("点击复制 6 位配对码")
+                        .help(L10n.t("点击复制 6 位配对码", "Click to copy 6-character pairing code"))
 
                         Text(controller.displayBaseURL.replacingOccurrences(of: "http://", with: ""))
                             .font(.system(size: 10.5, design: .monospaced))
@@ -634,7 +634,7 @@ struct MenuBarView: View {
                         actionButton(icon: "link", title: L10n.t("复制链接", "Copy URL")) {
                             controller.copyPairingURL()
                         }
-                        actionButton(icon: "arrow.triangle.2.circlepath", title: L10n.t("换配对码", "Rotate PIN")) {
+                        actionButton(icon: "arrow.triangle.2.circlepath", title: L10n.t("换配对码", "New Code")) {
                             controller.regenerateToken()
                         }
                     }
@@ -743,7 +743,7 @@ struct MenuBarView: View {
                         mode: .clipboard,
                         icon: "doc.on.clipboard",
                         title: L10n.t("兼容粘贴模式", "Clipboard Fallback"),
-                        desc: L10n.t("经本机隔离剪贴板粘贴并在 0.25s 后自动还原，适合少数特例应用。", "Uses host-only transient pasteboard and restores previous contents after 250ms.")
+                        desc: L10n.t("经本机隔离剪贴板粘贴并在 0.3s 后自动还原，适合少数特例应用。", "Uses host-only transient pasteboard and restores previous contents after 300ms.")
                     )
                 }
             }
@@ -783,9 +783,7 @@ struct MenuBarView: View {
                         .font(.system(size: 12, design: .monospaced))
                         .frame(width: 74)
                     Button(L10n.t("应用", "Apply")) {
-                        if let p = UInt16(controller.portDraft), p >= 1024 {
-                            controller.applyNewPort(p)
-                        }
+                        controller.applyPortDraft()
                     }
                     .controlSize(.small)
                 }

@@ -1,11 +1,13 @@
 import Foundation
 import Carbon
 
-/// 支持注册多组原生 Carbon 全局快捷键（无需额外的输入监控权限）
+/// 支持注册多组原生 Carbon 全局快捷键（无需额外的输入监控权限，必须在主线程使用）
 final class GlobalHotKeyCenter {
+    private static let signature = OSType(0x494B4252) // 'IKBR'
+
     private var eventHandlerRef: EventHandlerRef?
     private var hotKeyRefs: [UInt32: EventHotKeyRef] = [:]
-    private var handlers: [UInt32: () -> Void] = [:]
+    private var handlers: [UInt32: @MainActor @Sendable () -> Void] = [:]
     private var nextID: UInt32 = 1
 
     init() {
@@ -20,13 +22,13 @@ final class GlobalHotKeyCenter {
     }
 
     @discardableResult
-    func register(keyCode: UInt32, modifiers: UInt32, handler: @escaping () -> Void) -> UInt32 {
+    func register(keyCode: UInt32, modifiers: UInt32, handler: @escaping @MainActor @Sendable () -> Void) -> UInt32? {
         let id = nextID
         nextID += 1
         handlers[id] = handler
 
         var hotKeyRef: EventHotKeyRef?
-        let hotKeyID = EventHotKeyID(signature: OSType(0x494B4252), id: id) // 'IKBR'
+        let hotKeyID = EventHotKeyID(signature: Self.signature, id: id)
         let status = RegisterEventHotKey(
             keyCode,
             modifiers,
@@ -37,8 +39,12 @@ final class GlobalHotKeyCenter {
         )
         if status == noErr, let hotKeyRef {
             hotKeyRefs[id] = hotKeyRef
+            return id
+        } else {
+            // 注册失败时立即清理，避免残留无效回调
+            handlers.removeValue(forKey: id)
+            return nil
         }
-        return id
     }
 
     func unregisterAll() {
@@ -68,7 +74,7 @@ final class GlobalHotKeyCenter {
                 nil,
                 &hkID
             )
-            guard err == noErr else { return noErr }
+            guard err == noErr, hkID.signature == GlobalHotKeyCenter.signature else { return noErr }
             let center = Unmanaged<GlobalHotKeyCenter>.fromOpaque(userData).takeUnretainedValue()
             if let handler = center.handlers[hkID.id] {
                 DispatchQueue.main.async {

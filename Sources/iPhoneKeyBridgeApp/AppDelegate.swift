@@ -53,7 +53,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             hosting.layoutSubtreeIfNeeded()
 
             guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { return }
-            // 先填底色，模拟毛玻璃底层不透明视觉
             NSGraphicsContext.saveGraphicsState()
             if let ctx = NSGraphicsContext(bitmapImageRep: rep) {
                 NSGraphicsContext.current = ctx
@@ -211,11 +210,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func updateVisualIndicators() {
         guard let controller else { return }
 
-        // 1. 更新 Dock 图标角标，不用看状态栏也能一眼掌握开关状态
+        // 1. 更新 Dock 图标角标（跟随系统语言自动中英适配）
         if !controller.serviceEnabled || !controller.isListening {
-            NSApp.dockTile.badgeLabel = "关"
+            NSApp.dockTile.badgeLabel = L10n.t("关", "Off")
         } else if !controller.acceptingInput {
-            NSApp.dockTile.badgeLabel = "停"
+            NSApp.dockTile.badgeLabel = L10n.t("停", "Mute")
         } else if !controller.connectedDevices.isEmpty {
             NSApp.dockTile.badgeLabel = "\(controller.connectedDevices.count)"
         } else {
@@ -230,24 +229,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         if !controller.serviceEnabled || !controller.isListening {
             symbolName = "keyboard"
-            tooltip = "iPhone 键盘桥接：已关闭"
+            tooltip = L10n.t("KeyBridge：局域网服务已关闭", "KeyBridge: Server Off")
             badgeDotColor = nil
         } else if !controller.acceptingInput {
             symbolName = "keyboard"
-            tooltip = "iPhone 键盘桥接：已暂停接收（按 ⌥⌘K 恢复）"
+            tooltip = L10n.t("KeyBridge：已暂停接收（按 ⌥⌘K 恢复）", "KeyBridge: Input Muted (press ⌥⌘K to resume)")
             badgeDotColor = .systemOrange
         } else if !controller.connectedDevices.isEmpty {
             symbolName = "keyboard.fill"
-            tooltip = "iPhone 键盘桥接：已连接 \(controller.connectedDevices.count) 台设备，正在实时接收"
+            tooltip = L10n.t(
+                "KeyBridge：已连接 \(controller.connectedDevices.count) 台设备，正在实时接收",
+                "KeyBridge: \(controller.connectedDevices.count) connected · Live"
+            )
             badgeDotColor = .systemGreen
         } else {
             symbolName = "keyboard"
-            tooltip = "iPhone 键盘桥接：待连接（端口 \(controller.activePort)）"
+            tooltip = L10n.t(
+                "KeyBridge：待连接（端口 \(String(controller.activePort))）",
+                "KeyBridge: Ready on port \(String(controller.activePort))"
+            )
             badgeDotColor = .systemBlue
         }
 
         let baseConfig = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
-        if let symbol = NSImage(systemSymbolName: symbolName, accessibilityDescription: "iPhone 键盘桥接")?
+        if let symbol = NSImage(systemSymbolName: symbolName, accessibilityDescription: "KeyBridge")?
             .withSymbolConfiguration(baseConfig) {
             symbol.isTemplate = true
             button.image = symbol
@@ -265,28 +270,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    // MARK: - 标准应用菜单（支持 ⌘W 隐藏窗口、⌘Q 退出、输入框 ⌘C/V）
+    // MARK: - 标准应用菜单（支持双语、⌘W 隐藏窗口、⌘Q 退出、输入框 ⌘C/V）
 
     private func setupApplicationMenu() {
         let mainMenu = NSMenu()
 
         let appMenuItem = NSMenuItem()
         mainMenu.addItem(appMenuItem)
-        let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "显示控制窗口", action: #selector(menuShowWindow), keyEquivalent: "")
-        appMenu.addItem(withTitle: "切换暂停/恢复接收", action: #selector(menuToggleAccepting), keyEquivalent: "k")
+        let appMenu = NSMenu(title: "KeyBridge")
+        appMenu.addItem(withTitle: L10n.t("显示控制窗口", "Show Control Window"), action: #selector(menuShowWindow), keyEquivalent: "")
+
+        let toggleItem = NSMenuItem(
+            title: L10n.t("切换暂停/恢复接收", "Toggle Live Input"),
+            action: #selector(menuToggleAccepting),
+            keyEquivalent: "k"
+        )
+        toggleItem.keyEquivalentModifierMask = [.option, .command]
+        appMenu.addItem(toggleItem)
+
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "隐藏窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        appMenu.addItem(withTitle: "退出 iPhone 键盘桥接", action: #selector(menuQuitApp), keyEquivalent: "q")
+        appMenu.addItem(withTitle: L10n.t("隐藏窗口", "Hide Window"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        appMenu.addItem(withTitle: L10n.t("退出 KeyBridge", "Quit KeyBridge"), action: #selector(menuQuitApp), keyEquivalent: "q")
         appMenuItem.submenu = appMenu
 
         let editMenuItem = NSMenuItem()
         mainMenu.addItem(editMenuItem)
-        let editMenu = NSMenu(title: "编辑")
-        editMenu.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        editMenu.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        editMenu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        editMenu.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let editMenu = NSMenu(title: L10n.t("编辑", "Edit"))
+        editMenu.addItem(withTitle: L10n.t("剪切", "Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: L10n.t("拷贝", "Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: L10n.t("粘贴", "Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: L10n.t("全选", "Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editMenuItem.submenu = editMenu
 
         NSApplication.shared.mainMenu = mainMenu

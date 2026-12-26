@@ -1,29 +1,49 @@
 # Security Policy
 
-Because KeyBridge requires macOS **Accessibility** permission to inject synthetic keystrokes into the active application, transparency and explicit user control are first-class design goals.
+Because KeyBridge requires macOS **Accessibility** permission to inject synthetic keystrokes into the active application, defense-in-depth, transparency, and explicit user control are first-class design goals.
 
-## Security Model & Boundaries
+## Security Model & Protections
 
-1. **100% Local & Zero Telemetry**
+1. **100% Local LAN & Zero Telemetry**
    - KeyBridge never makes outbound internet requests, never connects to cloud relays, and ships with zero third-party packages.
-   - All traffic stays strictly inside your local Wi-Fi network between your iPhone browser and your Mac.
+   - `NWParameters.includePeerToPeer` is explicitly disabled (`false`) so the listener is not exposed over Apple Wireless Direct Link (AWDL).
+   - Bonjour advertising uses a generic service name (`KeyBridge`) instead of broadcasting your personal computer name over mDNS.
 
-2. **Pairing PIN Authentication**
-   - Every WebSocket upgrade (`/ws`) requires the 6-digit pairing PIN verified in constant time. Unauthenticated requests receive `HTTP 401 Unauthorized`.
-   - Rotating the PIN in the Mac console immediately closes all active WebSocket sessions with close code `4001`.
+2. **6-Character Pairing Code, Keychain Storage & Brute-Force Protection**
+   - Every WebSocket upgrade (`/ws`) requires the 6-character alphanumeric pairing code (32-symbol unambiguous alphabet, 30-bit entropy) verified in constant time. Unauthenticated requests receive `HTTP 401 Unauthorized`.
+   - The pairing code is stored in the **macOS Keychain** (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`), never in plaintext `UserDefaults` plist files.
+   - Repeated failed pairing attempts from the same IP (6 failures within 60 seconds) trigger an automatic `HTTP 429 Too Many Requests` lockout for 60 seconds.
+   - Rotating the pairing code in KeyBridge immediately closes all active WebSocket sessions with close code `4001` and halts any in-flight keystroke chunks.
 
-3. **Triple Kill-Switch Control**
-   - **Master Server Switch**: Turning off "Local Network Server" cancels `NWListener`, removes the Bonjour advertisement, and closes the TCP port completely.
-   - **Live Input Gate (`⌥⌘K`)**: Hard-blocks all incoming keystroke frames on the Mac side while pushing a locked state to connected iPhones.
-   - **iPhone Local Lock**: One-tap lock on the phone prevents accidental pocket typing.
+3. **CSWSH, DNS Rebinding & DoS Hardening**
+   - Only `GET` requests are accepted (`405 Method Not Allowed` otherwise), with strict `Host` allowlist validation (loopback, current physical LAN IPv4 addresses, and `.local` hostname) and WebSocket `Origin` same-origin checks (`403 Forbidden` on cross-origin attempts).
+   - HTML responses ship with strict `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and `Referrer-Policy: no-referrer`.
+   - Connections are capped globally and per IP, non-WebSocket HTTP sockets expire after 5 seconds (Slowloris mitigation), WebSocket frame payloads are capped at 64 KB, and per-message text lengths are bounded.
+   - Local `client.html` hot-reloading is strictly disabled in Release builds (enabled only under `#if DEBUG` with symlink rejection).
 
-4. **Known Boundary: Plaintext LAN Transport (`HTTP / WS`)**
-   - To keep iPhone setup truly zero-install (avoiding manual root CA profile installation for self-signed TLS certs on iOS), KeyBridge uses plaintext HTTP/WebSocket over your local network.
-   - **Recommendation**: Use KeyBridge on trusted home or personal Wi-Fi networks. On public or shared Wi-Fi, toggle off the Master Server Switch (or quit the app with `⌘Q`).
+4. **Triple Kill-Switch Control & Instant Queue Cancellation**
+   - **Master Server Switch**: Turning off "Local Network Server" cancels `NWListener`, removes the Bonjour advertisement, halts any queued injection immediately, and closes the TCP port completely. Pressing `⌥⌘K` while the master switch is off will **never** reopen the port.
+   - **Live Input Gate (`⌥⌘K`)**: Atomically cancels in-flight keystroke batches, hard-blocks incoming frames on the Mac side, and pushes a locked `readOnly` state to connected iPhones.
+   - **iPhone Local Lock**: One-tap lock on the phone blurs the input field (`readOnly`) to prevent accidental pocket typing or buffered input replay.
 
-5. **macOS Secure Input Protection**
-   - macOS intentionally blocks synthetic `CGEvent` keystrokes inside password fields (Secure Input mode). KeyBridge respects this OS boundary and does not attempt to bypass it.
+## Known Boundaries & Honest Limitations
+
+1. **Plaintext LAN Transport (`HTTP / WS`)**
+   - To keep iPhone setup truly zero-install (avoiding manual root CA profile installation for self-signed TLS certs on iOS), KeyBridge uses plaintext HTTP/WebSocket over your local Wi-Fi network.
+   - **Recommendation**: Use KeyBridge on trusted home or personal Wi-Fi networks. On public or shared Wi-Fi, turn off the Master Server Switch (or quit the app with `⌘Q`).
+
+2. **Password Fields & macOS Secure Input**
+   - KeyBridge actively checks `Carbon.IsSecureEventInputEnabled()` before injecting keystrokes (rejecting input with `reason: "secure_input"`) and never attempts to bypass macOS Secure Input.
+   - **Caveat**: Browser `<input type="password">` fields do **not** always activate macOS system-wide Secure Input. Do not type sensitive passwords over KeyBridge into web forms.
+
+3. **Clipboard Fallback Mode Trade-offs**
+   - Default **Direct Mode** never touches your clipboard.
+   - When optional **Clipboard Fallback Mode** is enabled, KeyBridge checks for `org.nspasteboard.ConcealedType` (falling back to Direct Mode if a password manager secret is currently on your pasteboard), tags temporary writes with `.currentHostOnly`, `org.nspasteboard.TransientType`, and `org.nspasteboard.AutoGeneratedType`, and restores your previous pasteboard after ~300 ms if `changeCount` is unchanged.
+   - **Caveat**: During that ~300 ms window, another local clipboard history manager that ignores transient markers could observe the pasted text, and very slow target applications may still race with restoration. Keep **Direct Mode** enabled unless an app specifically requires Clipboard Fallback.
+
+4. **Active Window Privilege Scope**
+   - Like any hardware keyboard, Accessibility keystroke injection targets whichever window currently has macOS keyboard focus — including terminals (`Terminal`, `iTerm2`) or editors. Use `⌥⌘K` to mute live input whenever switching away from writing.
 
 ## Reporting a Vulnerability
 
-If you discover a security issue (for example, an authentication bypass or protocol parsing flaw), please open a private security advisory on GitHub or contact the maintainers before public disclosure.
+If you discover a security issue (such as an authentication bypass, origin check bypass, or protocol parsing flaw), please open a private security advisory on GitHub or contact the maintainers before public disclosure.

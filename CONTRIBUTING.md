@@ -9,29 +9,32 @@ Requirements:
 - Xcode Command Line Tools (`xcode-select --install`) — full Xcode.app is **not** required.
 
 ```bash
-# Run core unit & end-to-end server self-tests
+# Run all 10 core Swift self-tests + WebKit JavaScriptCore mobile client tests
 make test
 
-# Build release app bundle -> dist/iPhoneKeyBridge.app
+# Build signed native app bundle -> dist/KeyBridge.app
 make app
 
-# Build & install to /Applications
+# Build universal drag-and-drop DMG -> dist/release/
+make dmg
+
+# Build & install to /Applications/KeyBridge.app
 make install
 ```
 
-### Hot-reloading the iPhone Web Client (No Recompile Needed)
+### Hot-reloading the iPhone Web Client (Debug Builds Only)
 
-If you are iterating on the mobile web UI (`Sources/KeyBridgeCore/WebClientHTML.swift`), `LocalServer` checks for an optional override file at:
+When iterating on the mobile web UI (`Sources/KeyBridgeCore/WebClientHTML.swift`), **Debug builds** (`swift run iPhoneKeyBridge`) check for an optional regular file (symlinks are rejected) at:
 
 ```
 ~/Library/Application Support/KeyBridge/client.html
 ```
 
-When present, refreshing Safari on your iPhone serves that file immediately without recompiling the Mac binary (so macOS Accessibility permissions stay intact while iterating). Remember to fold your final changes back into `WebClientHTML.swift` before opening a PR.
+Refreshing Safari on your iPhone immediately serves that file without recompiling the Mac binary. Release builds (`make app` / `make dmg`) always disable local file overrides for security. Remember to fold your final changes back into `WebClientHTML.swift` before opening a PR.
 
 ## Pull Request Guidelines
 
-- Keep `KeyBridgeCore` free of external third-party dependencies.
-- Run `make test` and verify the iPhone web script passes WebKit `JavaScriptCore` checks.
+- Keep `KeyBridgeCore` free of external third-party dependencies and compatible with both Swift 5.10+ and Swift 6 strict concurrency.
+- Run `make test` to verify both `KeyBridgeSelfTest` and `scripts/test_web_client.py` pass.
 - Test CJK IME composition (`compositionstart` / `compositionend`), voice dictation revisions, and empty-canvas backspace on real iOS Safari when touching the web client.
-- Follow the project's privacy-first defaults (no cloud calls, no clipboard pollution in Direct Mode).
+- Preserve privacy-first defaults (no cloud calls, no AWDL exposure, Keychain-backed pairing code, zero clipboard touch in Direct Mode).

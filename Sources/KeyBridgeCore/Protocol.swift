@@ -4,47 +4,23 @@ import Foundation
 public enum InjectionMode: String, Codable, CaseIterable, Sendable {
     /// 直接通过 CGEvent Unicode 分块注入（不碰剪贴板，避免通用剪贴板污染）
     case direct
-    /// 兼容模式：通过本地隔离剪贴板 + Cmd+V 注入并在完成后还原原剪贴板
+    /// 兼容模式：通过隔离剪贴板 + Cmd+V 注入并在完成后还原原剪贴板
     case clipboard
-
-    public var displayName: String {
-        switch self {
-        case .direct:
-            return "直输模式（不碰剪贴板）"
-        case .clipboard:
-            return "兼容模式（临时粘贴）"
-        }
-    }
-
-    public var shortName: String {
-        switch self {
-        case .direct:
-            return "直输"
-        case .clipboard:
-            return "兼容粘贴"
-        }
-    }
 }
 
-/// 特殊控制键与快捷键
+/// 特殊控制键与快捷键（遵循最小权限原则，仅开放前端实际使用的按键）
 public enum SpecialKey: String, Codable, Sendable {
     case enter
     case shiftEnter = "shift_enter"
     case cmdEnter = "cmd_enter"
     case backspace
-    case forwardDelete = "forward_delete"
     case tab
     case escape
-    case space
     case left
     case right
     case up
     case down
     case cmdZ = "cmd_z"
-    case cmdShiftZ = "cmd_shift_z"
-    case cmdA = "cmd_a"
-    case cmdC = "cmd_c"
-    case cmdV = "cmd_v"
 }
 
 /// iPhone -> Mac 的 WebSocket 消息

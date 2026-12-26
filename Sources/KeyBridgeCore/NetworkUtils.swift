@@ -7,6 +7,12 @@ public struct NetworkAddressInfo: Sendable, Equatable {
     public let interfaceName: String
     public let ipAddress: String
     public let isPrimaryWiFiOrEthernet: Bool
+
+    public init(interfaceName: String, ipAddress: String, isPrimaryWiFiOrEthernet: Bool) {
+        self.interfaceName = interfaceName
+        self.ipAddress = ipAddress
+        self.isPrimaryWiFiOrEthernet = isPrimaryWiFiOrEthernet
+    }
 }
 
 public enum NetworkUtils {
@@ -35,7 +41,7 @@ public enum NetworkUtils {
             }
 
             let ifName = String(cString: current.pointee.ifa_name)
-            // 排除常见虚拟/隧道/点对点网卡（VPN、Clash/代理 utun、AirDrop awdl、桥接等）
+            // 排除常见虚拟/隧道/点对点网卡（VPN、代理 utun、AirDrop awdl、桥接等）
             let excludedPrefixes = ["lo", "utun", "awdl", "llw", "bridge", "anpi", "ap", "gif", "stf", "ipsec", "ppp"]
             if excludedPrefixes.contains(where: { ifName.hasPrefix($0) }) {
                 continue
@@ -52,8 +58,9 @@ public enum NetworkUtils {
                 NI_NUMERICHOST
             )
             guard result == 0 else { continue }
-            let ip = String(cString: hostname)
-            // 排除 link-local 169.254.x.x 及代理常见的 198.18.x.x Fake-IP
+            let ipBytes = hostname.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
+            let ip = String(decoding: ipBytes, as: UTF8.self)
+            // 排除 link-local 169.254.x.x 及代理常见 Fake-IP 网段
             if ip.hasPrefix("169.254.") || ip.hasPrefix("198.18.") || ip.hasPrefix("198.19.") {
                 continue
             }
@@ -66,14 +73,21 @@ public enum NetworkUtils {
             ))
         }
 
-        // 排序：en0 最优先，其次其他 en* 私有地址
-        return results.sorted { lhs, rhs in
-            if lhs.interfaceName == "en0" { return true }
-            if rhs.interfaceName == "en0" { return false }
-            if lhs.isPrimaryWiFiOrEthernet != rhs.isPrimaryWiFiOrEthernet {
-                return lhs.isPrimaryWiFiOrEthernet
+        return sortAddresses(results)
+    }
+
+    /// 严格弱序排序函数（公开以便测试多 IP 同网卡场景）
+    public static func sortAddresses(_ items: [NetworkAddressInfo]) -> [NetworkAddressInfo] {
+        items.sorted { lhs, rhs in
+            if lhs.interfaceName != rhs.interfaceName {
+                if lhs.interfaceName == "en0" { return true }
+                if rhs.interfaceName == "en0" { return false }
+                if lhs.isPrimaryWiFiOrEthernet != rhs.isPrimaryWiFiOrEthernet {
+                    return lhs.isPrimaryWiFiOrEthernet
+                }
+                return lhs.interfaceName < rhs.interfaceName
             }
-            return lhs.interfaceName < rhs.interfaceName
+            return lhs.ipAddress < rhs.ipAddress
         }
     }
 
@@ -82,7 +96,7 @@ public enum NetworkUtils {
         localIPv4Addresses().first?.ipAddress
     }
 
-    /// 获取本机 Bonjour 局域网主机名（例如 "Alones-MacBook.local"）
+    /// 获取本机 Bonjour 局域网主机名（例如 "My-MacBook.local"）
     public static func bonjourHostName() -> String {
         if let localName = SCDynamicStoreCopyLocalHostName(nil) as String?, !localName.isEmpty {
             return "\(localName).local"
@@ -94,15 +108,16 @@ public enum NetworkUtils {
         return "\(host).local"
     }
 
-    /// 获取可读的 Mac 计算机名称（例如 "Alone的MacBook Pro"）
+    /// 获取可读的 Mac 计算机名称（例如 "My MacBook Pro"），不调用已弃用的 Host.current()
     public static func computerDisplayName() -> String {
         if let name = SCDynamicStoreCopyComputerName(nil, nil) as String?, !name.isEmpty {
             return name
         }
-        return Host.current().localizedName ?? "Mac"
+        let host = ProcessInfo.processInfo.hostName
+        return host.replacingOccurrences(of: ".local", with: "").isEmpty ? "Mac" : host.replacingOccurrences(of: ".local", with: "")
     }
 
-    /// 生成 6 位易读安全配对码（避开容易混淆的 0/O、1/I/L）
+    /// 生成 6 位易读安全配对码（32 字符字母数字表，避开易混淆的 0/O/1/I/L）
     public static func generatePairingToken(length: Int = 6) -> String {
         let alphabet = Array("23456789ABCDEFGHJKLMNPQRSTUVWXYZ")
         var rng = SystemRandomNumberGenerator()
